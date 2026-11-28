@@ -1,0 +1,20 @@
+[package]
+name = "house-core"
+version = "0.2.0"
+edition = "2021"
+description = "Rotating rigid-body destruction physics for the wizard sandbox (phase 1)"
+
+[lib]
+name = "house"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+# No third-party dependencies (std only). Rapier was evaluated and NOT used:
+# the game's own model is sphere-approx collisions + a support graph, so a
+# hand-rolled mirror gives exact JS/WASM parity; Rapier would break that and
+# bloat the WASM. See INTEGRATION.md.
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
