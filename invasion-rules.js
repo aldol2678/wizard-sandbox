@@ -7,7 +7,7 @@
  *   strike(x, y, z, r, damage, power)  적의 공격: 구에 닿은 조각의 내구도를 깎고, 떨어져 나온 조각은 power로 밀어낸다
  *   integrity()                     집 온전도 0~1
  *   crush(targets)                  targets: [id, x, y, z, 반지름, 키] 목록 → 저마다 받을 깔림 피해
- *   mind(f, dt), knocked(f)         (없어도 된다) 필드의 적은 판단을 field-rules.ts가 한다. knocked: 주문에 밀려나는 동안 불린다
+ *   mind(f, dt), knocked(f)         (없어도 된다) 필드의 적은 판단을 field-rules.ts가 한다. knocked: 밀릴 때 true를 돌려주면 현재 동작의 시간을 보존한다
  *   move(f, dx, dy, dz)             (없어도 된다) 벽이 있는 곳에서 몬스터를 옮긴다. f의 자리와 f.floor(발밑 바닥 높이)를 고쳐 준다
  * }
  */
@@ -219,6 +219,7 @@
 
     function stepFoe(f, dt, world, live) {
       const k = KINDS[f.kind];
+      const elapsed = f.t;
       f.flash = Math.max(0, f.flash - dt); f.t += dt;
       // 주문에 밀려나는 중: 땅에 닿을 때까지 공격하지 못한다
       const shift = (dx, dy, dz) => { if (world.move) world.move(f, dx, dy, dz); else { f.x += dx; f.z += dz; f.y += dy; } };
@@ -226,7 +227,13 @@
       const ground = f.floor || 0;
       if (f.y > ground || f.ky > 0) f.ky -= 16.5 * dt;
       if (f.y <= ground) { f.y = ground; f.ky = 0; const drag = Math.max(0, 1 - 7 * dt); f.kx *= drag; f.kz *= drag; }
-      if (f.y > ground + 0.05 && !(world.mind && f.act === 'leap') || Math.hypot(f.kx, f.kz) > 2) { if (world.mind) world.knocked(f); else f.act = 'walk'; f.t = 0; f.vx = f.vz = 0; return; }
+      if (f.y > ground + 0.05 && !(world.mind && f.act === 'leap') || Math.hypot(f.kx, f.kz) > 2) {
+        const pause = world.mind && world.knocked(f) === true;
+        if (!world.mind) f.act = 'walk';
+        f.t = pause ? elapsed : 0;
+        f.vx = f.vz = 0;
+        return;
+      }
       if (world.mind) { world.mind(f, dt); return; }
 
       f.think -= dt;

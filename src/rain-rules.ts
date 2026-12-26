@@ -8,6 +8,7 @@ import WeatherRules, { type Weather } from './weather-rules.ts';
 /* ---------------- 주고받는 것 ---------------- */
 /** 물리 코어에서 쓰는 함수 (wasm-core.js) */
 export type Core = {
+  digHeight(x: number, z: number): number;
   newPillar(pieces: number[], round: boolean, lx: number, lz: number, ease: number, up: number): number;
   softPillar(id: number, soft: number): void; pushPillar(id: number, dx: number, dz: number, to: number, least: number): void;
   fallPillar(id: number, dx: number, dz: number, spin: number): boolean; slowPillar(id: number, k: number): void; pillarMeets(id: number, dx: number, dz: number): number; splitPillar(id: number, k: number): number;
@@ -51,7 +52,7 @@ const T = {
   // 비 오는 곳에서 바뀌는 속성의 위력. 값은 날씨의 표에 있다 (weather-rules.ts). 섞은 속성은 재료의 평균이다. 여기 없는 속성은 그대로다
   sky: { rain: WeatherRules.T.sky.rain.power },
   gust: { step: 5.5, foe: 8, angle: 24, bend: 65, stones: 3, far: 6.5, speed: 9 }, // 한 걸음, 닿는 거리, 폭, 내달리는 적이 휘는 각, 날리는 돌
-  gap: { w: 0.95, last: 4, open: 0.25, damage: 20, stuck: 2.4, longest: 14, far: 26 },
+  gap: { w: 0.95, height: 0.4, last: 4, open: 0.25, damage: 20, stuck: 2.4, longest: 14, far: 26 },
 };
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x)), smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const angle = (ax: number, az: number, bx: number, bz: number) => Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz));
@@ -246,7 +247,17 @@ function createRain(core: Core, io: Io, o?: { random?: () => number; air?: Weath
     for (let i = gaps.length - 1; i >= 0; i--) {
       const g = gaps[i]; g.t += dt; if (g.t > G.last) { gaps.splice(i, 1); continue; } if (g.t < G.open) continue;
       const dx = g.bx - g.ax, dz = g.bz - g.az, l2 = dx * dx + dz * dz;
-      for (const f of io.foes()) { if (f.dead || g.hit.has(f.id) || f.y > 0.4) continue; const u = clamp(((f.x - g.ax) * dx + (f.z - g.az) * dz) / l2, 0, 1), d = Math.hypot(f.x - g.ax - dx * u, f.z - g.az - dz * u); if (d > G.w * 0.5 + f.r * 0.5) continue; g.hit.add(f.id); io.hurt(f, G.damage, 'spell', 0, 0, 0); io.trap(f, Math.min(G.stuck, G.last - g.t + 0.4)); say('trap', f.x, f.z, { foe: f }); }
+      for (const f of io.foes()) {
+        if (f.dead || g.hit.has(f.id)) continue;
+        const u = clamp(((f.x - g.ax) * dx + (f.z - g.az) * dz) / l2, 0, 1), d = Math.hypot(f.x - g.ax - dx * u, f.z - g.az - dz * u);
+        if (d > G.w * 0.5 + f.r * 0.5) continue;
+        // 틈 안에 든 적의 발밑만 읽는다. 공중에 있으면 다음 틱에 착지 여부를 다시 본다.
+        if (f.y > core.digHeight(f.x, f.z) + G.height) continue;
+        g.hit.add(f.id);
+        io.hurt(f, G.damage, 'spell', 0, 0, 0);
+        io.trap(f, Math.min(G.stuck, G.last - g.t + 0.4));
+        say('trap', f.x, f.z, { foe: f });
+      }
     }
   }
 

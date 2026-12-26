@@ -41,7 +41,14 @@ if (process.argv[2] === 'bot') {
 
 /* ---------------- 값 ---------------- */
 test('보는 거리와 종류가 지금 게임의 값과 같다', () => {
-  for (const k of Object.keys(F.KINDS)) { assert.equal(S.kinds[k].sight, F.KINDS[k].sight, k); assert.ok(S.kinds[k].eye < F.KINDS[k].height && S.kinds[k].eye > 0.5, k); }
+  // 실제로 필드가 쓰는 표에는 골짜기 생물의 시야가 추가된다. 기본 표의 적도 그대로 검증한다.
+  const field = F.createField().sense.rules.kinds;
+  for (const k of Object.keys(F.KINDS)) {
+    assert.ok(field[k], k);
+    if (S.kinds[k]) assert.deepEqual(field[k], S.kinds[k], k);
+    assert.equal(field[k].sight, F.KINDS[k].sight, k);
+    assert.ok(field[k].eye < F.KINDS[k].height && field[k].eye > 0.5, k);
+  }
   assert.ok(S.kinds.den.eye < I.KINDS.den.height); assert.deepEqual([S.kinds.fox.view, S.kinds.horn.view, S.kinds.giant.view, S.kinds.den.view, S.kinds.spore.view], [110, 110, 110, 110, 150]);
 });
 test('시험장의 빠르기가 지금 게임과 같다', () => {

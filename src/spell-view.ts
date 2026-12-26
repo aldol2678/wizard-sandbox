@@ -52,7 +52,7 @@ function hit(id: string, c: number, at: V3, r: number, dir?: V3, size = 1): void
 /* ---- 공방 마법: 방의 것(dungeon-view.js)과 이름이 같다 ---- */
 function splash(cast: Cast, at: V3, r: number, size: number, dir?: V3): void { const { prop, form, count } = cast.plan; engine().impact({ prop, form: size >= 1 || form === 'wall' && dir ? form : 'bolt', c: cast.c, at, r, dir, size, grass: (!rule.room || !!rule.field) && at.y < 1.6, share: count > 1 ? 0.6 : 1 }); }
 /* u가 살아 있는 동안 그 자리의 그림을 맡는다. u가 사라질 때 본체의 dropCraft가 멈춘다 */
-function dress<T extends { fx?: { stop(): void } | null }>(u: T, kind: string, cast: Cast, o: Omit<CraftInfo, 'prop' | 'form' | 'c' | 'vel'> & { vel?: V3 }): T { u.fx = engine().craft({ prop: cast.plan.prop, form: kind, c: cast.c, vel: REST, ...o }); return u; }
+function dress<T extends { fx?: { stop(): void } | null }>(u: T, kind: string, cast: Cast, o: Omit<CraftInfo, 'prop' | 'form' | 'c' | 'vel'> & { vel?: V3 }): T { if (rule.field && kind === 'wall' && cast.plan.prop === 'plant') Object.assign(u, { millWall: { cast, o } }); u.fx = engine().craft({ prop: cast.plan.prop, form: kind, c: cast.c, vel: REST, ...o }); return u; }
 function bolt(from: V3, to: V3, prop: string, w = 0.16): void { engine().beam(from, to, prop, w, 0.3); }
 const trail = (at: V3, r: number, prop: string, life: number): { stop(): void } => engine().zone(prop, at, r, life);
 const pool = (at: V3, r: number, life: number = WorkshopRules.LAVA_POOL.life): { stop(): void } => trail(at, r, 'lava', life);

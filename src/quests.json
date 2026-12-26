@@ -4,6 +4,7 @@
     { "id": "q.hunt.fox", "goals": [{ "type": "kill", "of": "fox", "n": 4 }], "reward": { "tile": 6 } },
     { "id": "q.gather.wood", "goals": [{ "type": "take", "of": "wood", "n": 3 }], "reward": { "tooth": 6 } },
     { "id": "q.fell.pillar", "goals": [{ "type": "fell", "n": 3 }], "reward": { "stone": 6, "wood": 6 } },
-    { "id": "q.craft.new", "goals": [{ "type": "make", "n": 1 }, { "type": "hit", "of": "made", "n": 5 }], "reward": { "stone": 3, "wood": 3, "tile": 3, "tooth": 3 } }
+    { "id": "q.craft.new", "goals": [{ "type": "make", "n": 1 }, { "type": "hit", "of": "made", "n": 5 }], "reward": { "stone": 3, "wood": 3, "tile": 3, "tooth": 3 } },
+    { "id": "q.valley.tracks", "goals": [{ "type": "kill", "or": "root", "of": "isle-001", "n": 1 }], "reward": {} }
   ]
 }

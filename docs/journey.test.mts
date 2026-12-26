@@ -13,7 +13,7 @@ const Q = (id: string) => data.quests.find(q => q.id === id) as Quest, box = (o:
 const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
 test('데이터: id가 겹치지 않고, 의뢰마다 글이 있으며, 사냥감과 재료가 실제로 있다', () => {
-  const ids = [...data.quests, ...data.steps].map(q => q.id); assert.equal(new Set(ids).size, ids.length); assert.deepEqual(ids, ['q.hunt.fox', 'q.gather.wood', 'q.fell.pillar', 'q.craft.new', 'g.move', 'g.cast', 'g.blink', 'g.break', 'g.craft'], '한 번 붙인 id는 바꾸지 않는다 (저장이 읽히지 않는다)');
+  const ids = [...data.quests, ...data.steps].map(q => q.id); assert.equal(new Set(ids).size, ids.length); assert.deepEqual(ids, ['q.hunt.fox', 'q.gather.wood', 'q.fell.pillar', 'q.craft.new', 'q.valley.tracks', 'g.move', 'g.cast', 'g.blink', 'g.break', 'g.craft'], '한 번 붙인 id는 바꾸지 않는다 (저장이 읽히지 않는다)');
   assert.deepEqual(Object.keys(STORY.quests).sort(), data.quests.map(q => q.id).sort()); assert.deepEqual(Object.keys(STORY.guide).filter(k => k !== 'end').sort(), data.steps.map(q => q.id).sort());
   for (const q of data.quests) { const t = STORY.quests[q.id]; assert.equal(t.goals.length, q.goals.length); assert.ok(t.title && t.text && t.where); for (const g of q.goals) { assert.ok(g.n > 0); if (g.type === 'kill') assert.ok(has(F.KINDS, g.of as string)); if (g.type === 'take') assert.ok(W.MATS.includes(g.of)); } for (const k in q.reward) assert.ok(W.MATS.includes(k) && q.reward[k] > 0); }
   const names = [...Object.keys(F.KINDS), ...Object.keys(F.MARKS), ...W.MATS, 'move', 'blink']; for (const m of JSON.stringify(STORY).matchAll(/\{(\w+)\}/g)) assert.ok(names.includes(m[1]), m[0]); for (const s of data.steps) assert.ok(STORY.guide[s.id].touch.length <= 26 && STORY.guide[s.id].pc.length <= 26, '안내는 짧게 ' + s.id);
@@ -28,6 +28,24 @@ test('의뢰: 받기 전에는 세지 않고, 받은 뒤 맞는 일만 세며, �
 });
 test('보상은 한 번만 받고, 다음 의뢰를 따라간다', () => {
   const s = J.fresh(), a = Q('q.hunt.fox'), b = Q('q.gather.wood'); J.accept(s, b); J.accept(s, a); J.tell(s, data, 'kill', 'fox', 4); const pay = J.claim(s, a, data); assert.deepEqual(pay, a.reward); (pay as Record<string, number>).tile = 99; assert.equal(a.reward.tile, 6, '데이터를 건드리지 않는다'); assert.equal(J.claim(s, a, data), null); assert.equal(J.phase(s, a), 'done'); assert.ok(!J.accept(s, a)); assert.equal(s.track, b.id); assert.ok(!J.follow(s, a.id)); assert.ok(J.follow(s, b.id));
+});
+test('골짜기 의뢰는 수락 뒤 해당 종의 뿌리 반응 또는 격파로 완료하고, 다시 불러와도 한 번만 마친다', () => {
+  const q = Q('q.valley.tracks');
+  for (const route of ['kill', 'root']) {
+    const s = J.fresh();
+    J.tell(s, data, route, 'isle-001');
+    assert.ok(J.accept(s, q));
+    for (const [what, target] of [['root', 'isle-003'], ['kill', 'isle-002'], ['hit', 'isle-001']]) {
+      assert.deepEqual(J.tell(s, data, what, target), []);
+    }
+    assert.equal(J.phase(s, q), 'on');
+    assert.equal(types(J.tell(s, data, route, 'isle-001')), 'ready');
+    assert.deepEqual(J.tell(s, data, 'kill', 'isle-001'), []);
+    const t = J.unpack(J.pack(s, []), []) as Save;
+    assert.deepEqual(J.claim(t, q, data), {});
+    assert.equal(J.claim(t, q, data), null);
+    assert.equal(J.phase(J.unpack(J.pack(t, []), []) as Save, q), 'done');
+  }
 });
 test('새 마법 의뢰: 받은 뒤에 만든 마법으로 맞힌 것만 센다', () => {
   const s = J.fresh(), q = Q('q.craft.new'); J.tell(s, data, 'make', 7); J.accept(s, q); assert.deepEqual(J.tell(s, data, 'hit', 7), []); J.tell(s, data, 'make', 8); assert.deepEqual([J.gotOf(s, q, 0), J.goalOf(s, q)], [1, 1]); J.tell(s, data, 'make', 9); assert.equal(J.gotOf(s, q, 0), 1); assert.deepEqual(J.tell(s, data, 'hit', undefined), []); J.tell(s, data, 'hit', 8); J.tell(s, data, 'hit', 9); assert.equal(J.gotOf(s, q, 1), 2); assert.equal(types(J.tell(s, data, 'hit', 9, 3)), 'ready');

@@ -1,3 +1,5 @@
+import Isle from './bestiary.ts';
+import type { Species } from './bestiary.ts';
 /* 메뉴 창(가방 · 마법책 · 의뢰 · 지도 · 도감 · 캐릭터 · 설정)과 들판의 진행 표시, 첫 안내. 규칙은 journey-rules.ts, 의뢰는 quests.json, 안내는 guide.json, 이야기 문구는 story.json.
    지도 창은 minimap-view.ts, 설정의 안쪽은 settings-view.ts가 그린다. 들판 밖에서는 설정만 있는 창으로 열린다.
    본편과 field-view.ts는 일어난 일을 Journey.tell로 알리기만 한다. 창을 여는 동안 세계가 멈춘다 (공방처럼 playing을 끈다) */
@@ -5,6 +7,7 @@ import J from './journey-rules.ts';
 import type { Data, News, Quest, Save } from './journey-rules.ts';
 import WeatherView from './weather-view.ts';
 import Evidence from './evidence-view.ts';
+import MillView from './mill-view.ts';
 import QUESTS from './quests.json';
 import GUIDE from './guide.json';
 import STORY from './story.json';
@@ -26,8 +29,25 @@ const Journey = (() => {
   const state = { open: false, tab: 'bag', from: 'play', mat: '', sel: 0, note: '', lending: false, book, data, save };
   let win: HTMLElement | null = null, ui: Record<string, HTMLElement> | null = null, after: (() => void) | null = null, endT = 0, flashT = 0, walked = 0, last: number[] | null = null, base = -1, cell: unknown = 0, tick = 0, look = 0, seat = '';
 
+  // 선돌 관문과 실험일지는 원래 기록을 그대로 읽는다. 의뢰가 둘 중 어느 쪽도 열어 주지 않는다.
+  const TRACKS = 'q.valley.tracks', NEWT = 'isle-001';
+  const valleyReady = () => F.world.open && Evidence.book.save.solved;
+  const visibleQuest = (q: Quest) => q.id !== TRACKS || valleyReady();
+  function plantHint() {
+    const s = save();
+    return valleyReady() && !!(s.research?.[NEWT] || ((s.findings?.[NEWT] || 0) & 1) || s.foes[NEWT] || s.quests[TRACKS]?.state === 'done');
+  }
+  function millNote() {
+    if (!plantHint()) return '';
+    const recipe = CR.recipe('plant', 'wall', 'wood');
+    const clue = (save().findings?.[NEWT] || 0) & 1 ? '뿌리가 물꼬리를 붙잡았다. ' : '도롱뇽의 발을 묶는 뿌리라면… ';
+    const CTA = home() ? '<button type="button" class="jn-btn go" data-do="plant-plan">식물 벽 미리 보기</button>' : '<p>마을 공방에서 조합을 확인하자.</p>';
+    return '<div class="jn-mill-note"><b>방앗간에 남은 물길</b><p>' + clue + '“그 뿌리를 길게 세우면, 물길도 붙잡을까?”</p>'
+      + '<p>물 + 흙 · 벽 · 먼저 목재 ' + CR.makeNeed(recipe).wood + '개 · 마력 ' + CR.compile(recipe).mana + '</p>' + CTA + '</div>';
+  }
+
   /* ---------------- 일어난 일을 듣는다 ---------------- */
-  function tell(type: string, of?: string | number, n?: number) { const news = J.tell(save(), data, type, of, n); if (!news.length) { if (type === 'kill' && of === 'giant') keep(); return; } keep(); /* 거인을 이긴 것은 곧바로 남긴다: 골짜기로 가는 길이 이 기록으로 열린다 */ for (const e of news) hear(e); }
+  function tell(type: string, of?: string | number, n?: number) { if (FieldView.field?.practice) return; const news = J.tell(save(), data, type, of, n); if (!news.length) { if (type === 'kill' && (of === 'giant' || of === 'isle-106' || typeof of === 'string' && Isle.byKind[of])) keep(); return; } keep(); /* 거인을 이긴 것은 곧바로 남긴다: 골짜기로 가는 길이 이 기록으로 열린다 */ for (const e of news) hear(e); }
   function hear(e: News) {
     flashT = 0.7;
     if (e.type === 'ready') { K.bell(784, 0.08, 0.05); K.bell(1175, 0.08, 0.17); if (playing) FieldView.tell('의뢰를 마쳤다 · 마을에서 보상을 받자', 2.6, true); }
@@ -37,7 +57,8 @@ const Journey = (() => {
   /* 걸은 거리와 무너진 물건은 매 프레임 스스로 본다. 안내가 그것을 묻는 동안에만 */
   const broken = () => { let n = 0; for (const p of pieces) if (p.disturbed || p.chunk || p.den && p.den.hide) n++; return n; };
   function watch() {
-    if (playing && ++look % 15 === 0) { let fresh = false; for (const m of FieldView.field.sense.minds) if (m.mark === '!' && !m.foe.dead && J.meet(save(), m.foe.kind)) fresh = true; if (fresh) keep(); }
+    if (FieldView.field?.practice) { last = null; base = -1; return; }
+    if (playing && ++look % 15 === 0) { let fresh = false; for (const m of FieldView.field.sense.minds) if (m.mark === '!' && !m.foe.dead && !(m.foe as {trial?:boolean}).trial && J.meet(save(), m.foe.kind)) fresh = true; if (fresh) keep(); }
     const step = J.stepOf(save(), data), P = player.pos; if (!step || !playing) { last = null; return; }
     if (step.type === 'move') { if (last) { const d = Math.hypot(P.x - last[0], P.z - last[1]); if (d < 2) walked += d; } last = [P.x, P.z]; if (walked >= 1) { const n = Math.floor(walked); walked -= n; tell('move', undefined, n); } }
     else if (step.type === 'break' && ++tick % 10 === 0) { if (cell !== FieldView.awake) { cell = FieldView.awake; base = -1; } const n = broken(); if (base >= 0 && n > base) tell('break', undefined, n - base); base = n; }
@@ -65,7 +86,7 @@ const Journey = (() => {
     const pause = add('button', 'jn-pause', '메뉴', document.body) as HTMLButtonElement; pause.type = 'button'; pause.className = 'ghost-btn'; const next = get('shop-pause-btn'); next.parentNode!.insertBefore(pause, next.nextSibling); pause.addEventListener('click', () => open());
     ui = { card, menu, mark, line: get('jn-line'), title: card.querySelector('b') as HTMLElement, text: card.querySelector('span') as HTMLElement, num: card.querySelector('em') as HTMLElement, bar: card.querySelector('i') as HTMLElement, name: mark.querySelector('b') as HTMLElement, far: mark.querySelector('u') as HTMLElement };
     const press = (e: HTMLElement, f: () => void) => { let t = -1e9; e.addEventListener('pointerdown', (v) => { v.preventDefault(); v.stopPropagation(); t = performance.now(); f(); }); e.addEventListener('click', () => { if (performance.now() - t > 700) f(); }); };
-    press(menu, () => { if (playing) open(); }); press(ui.line, () => { if (playing) open('quest'); });
+    press(menu, () => { if (playing) open(); }); press(ui.line, () => { if (playing) open(FieldView.field?.practice?'foes':'quest'); });
   }
   let armed = false, shut = false;
   function skip() { J.skip(save()); keep(); FieldView.tell('안내를 건너뛰었다 · 의뢰 창에서 다시 볼 수 있다', 2.6); }
@@ -73,17 +94,28 @@ const Journey = (() => {
   const count = (q: Quest) => { const i = J.goalOf(save(), q); return { i, n: J.gotOf(save(), q, i), of: q.goals[i].n }; };
   // 지금 보여 줄 한 줄: 안내, 따라가는 의뢰, 받을 의뢰의 차례
   function lineOf(): { title: string; text: string; num?: string; bar: number; skip?: boolean } | null {
+    const trial = FieldView.field?.practice;
+    if (trial) {
+      const bits = FieldView.practiceFindings[trial.kind] || 0;
+      const progress = (bits&1) + ((bits>>1)&1);
+      const result = trial.dead ? '격파' : trial.crack > 0 ? '흙으로 파쇄' : '반응 '+progress+'/2';
+      const b = Isle.byKind[trial.kind], now = FieldView.field.time;
+      const opening = !trial.dead && trial.openUntil > now;
+      const info = opening ? '빈틈 '+Math.ceil(trial.openUntil-now)+'초' : result;
+      return {title:(trial.loan?'대여':'모의전')+' · '+b.name,
+        text:info+(IS_TOUCH?'':' · 종료 (N)'), num:b.level ? b.circle+'서클 · Lv.'+b.level : '우두머리', bar:Math.max(0,trial.hp/trial.max)};
+    }
     const s = save(), step = J.stepOf(s, data), key = IS_TOUCH ? '' : ' · ' + Settings.key('quest'); if (endT > 0) return { title: '첫 안내', text: STORY.guide.end, bar: 1 };
     if (step) return { title: `첫 안내 ${data.steps.indexOf(step) + 1}/${data.steps.length}` + (IS_TOUCH ? '' : ` · ${Settings.key('skip')} 건너뛰기`), text: tip(step.id)[IS_TOUCH ? 'touch' : 'pc'].replace(/\{(\w+)\}/g, (_, k) => k === 'move' ? Settings.moves() : Settings.key(k)), bar: s.guide.got / step.n, skip: true };
-    const q = questOf(s.track), ready = data.quests.filter(o => J.phase(s, o) === 'ready');
-    if (q && J.phase(s, q) === 'on') { const c = count(q); return { title: tale(q.id).title + key, text: fill(tale(q.id).goals[c.i]), num: `${c.n}/${c.of}`, bar: c.n / c.of }; }
+    const q = questOf(s.track), ready = data.quests.filter(o => visibleQuest(o) && J.phase(s, o) === 'ready');
+    if (q && visibleQuest(q) && J.phase(s, q) === 'on') { const c = count(q); return { title: tale(q.id).title + key, text: fill(tale(q.id).goals[c.i]), num: `${c.n}/${c.of}`, bar: c.n / c.of }; }
     if (ready.length) return { title: tale(ready[0].id).title + key, text: home() ? '보상을 받자' : '마을로 돌아가 보상 받기', bar: 1 };
-    const left = data.quests.filter(o => J.phase(s, o) === 'open').length; return left ? { title: '부탁판' + key, text: home() ? `받을 수 있는 의뢰 ${left}개` : `마을에 의뢰 ${left}개`, bar: 0 } : null;
+    const left = data.quests.filter(o => visibleQuest(o) && J.phase(s, o) === 'open').length; return left ? { title: '부탁판' + key, text: home() ? `받을 수 있는 의뢰 ${left}개` : `마을에 의뢰 ${left}개`, bar: 0 } : null;
   }
   let shown = '';
   function paint() {
     const u = ui!, l = lineOf(), id = l ? [l.title, l.text, l.num, Math.round(l.bar * 100), l.skip ? 1 : 0].join('|') : ''; if (id === shown) return; shown = id; u.card.classList.toggle('on', !!l); if (!l) return;
-    u.title.textContent = l.title; u.text.textContent = l.text; u.num.textContent = l.num || ''; u.bar.style.width = Math.min(100, l.bar * 100) + '%'; u.card.classList.toggle('guide', !!l.skip); u.line.setAttribute('aria-label', `${l.title}, ${l.text} ${l.num || ''}. 의뢰 창 열기`);
+    u.title.textContent = l.title; u.text.textContent = l.text; u.num.textContent = l.num || ''; u.bar.style.width = Math.min(100, l.bar * 100) + '%'; u.card.classList.toggle('guide', !!l.skip); u.line.setAttribute('aria-label', `${l.title}, ${l.text} ${l.num || ''}. ${FieldView.field?.practice?'도감':'의뢰 창'} 열기`);
   }
   const put = (e: HTMLElement, b: { x: number; y: number; w: number; h: number }) => { e.style.left = b.x + 'px'; e.style.top = b.y + 'px'; e.style.width = b.w + 'px'; e.style.height = b.h + 'px'; };
   function place(boss: boolean) {
@@ -108,7 +140,7 @@ const Journey = (() => {
 
   /* ---------------- 창 ---------------- */
   type Tab = 'bag' | 'book' | 'quest' | 'map' | 'foes' | 'me' | 'set';
-  const TABS: [Tab, string, string][] = [['bag', '가방', 'bag'], ['book', '마법책', 'book'], ['quest', '의뢰', 'scroll'], ['map', '지도', 'map'], ['foes', '도감', 'foe'], ['me', '캐릭터', 'me'], ['set', '설정', 'gear']], KEYS: Record<string, Tab> = { KeyB: 'bag', KeyI: 'bag', KeyG: 'book', KeyJ: 'quest', KeyM: 'map', KeyP: 'me' };
+  const TABS: [Tab, string, string][] = [['bag', '가방', 'bag'], ['book', '마법책', 'book'], ['quest', '의뢰', 'scroll'], ['map', '지도', 'map'], ['foes', '도감', 'foe'], ['me', '캐릭터', 'me'], ['set', '설정', 'gear']], KEYS: Record<string, Tab> = { KeyB: 'bag', KeyI: 'bag', KeyG: 'book', KeyJ: 'quest', KeyM: 'map', KeyP: 'me', KeyN: 'foes' };
   // 어디서 열었나: play(놀던 중) · pause(멈춤 화면) · plain(그 밖. 닫으면 열기 전 그대로)
   function open(tab?: string) {
     if (state.open || !FieldView.on || shop.open || !physReady) return; state.from = playing ? 'play' : pauseOverlay.classList.contains('hidden') ? 'plain' : 'pause'; show(tab || state.tab);
@@ -159,8 +191,87 @@ const Journey = (() => {
   }
   /* 도감: 쓰러뜨릴수록 채워진다. 우두머리는 쓰러뜨리지 않고 이긴다. 만나지 못한 적은 그림자만 보인다 */
   type Beast = { live: string; tale: string; how: string[] };
+  let trialPage = false, region = 'valley';
+  const regions = [...new Set(Isle.list.map(b => b.region))];
+  function study(kind: string) {
+    if (!Object.prototype.hasOwnProperty.call(Isle.byKind,kind) || FieldView.field?.practice) return;
+    const s = save(); J.meet(s,kind); (s.research ||= {})[kind]=true; keep();
+  }
+  function discover(kind: string, bit: number) {
+    if (!Isle.byKind[kind] || FieldView.field?.practice) return;
+    const s = save(), bits = s.findings?.[kind] || 0;
+    // 예전에 발견한 융합이라도 의뢰를 받은 뒤에 다시 성공했으면 인정한다.
+    if (kind === NEWT && bit === 1 && valleyReady()) tell('root', kind);
+    if (bits & bit) return;
+    J.meet(s,kind);
+    (s.findings ||= {})[kind] = bits | bit;
+    keep();
+  }
+  function routes(skill: string, bits: number, trial: boolean, clues: boolean) {
+    return '<div class="isle-routes">'+Isle.counters[skill].map(({bit,spell:q,effect})=>{
+      const found = !!(bits & bit), [title, hint] = Isle.effects[effect];
+      const type = bit===1 ? '융합' : '공방';
+      const prop = CR.PROPS[q.prop];
+      const mix = prop.els.map((el:string)=>CR.ELEMENTS[el].name).join(' → ');
+      const key = bit===1 ? prop.name+' ('+mix+')' : CR.FORMS[q.form].name+' · '+(q.path?'먼저 ':'나중에 ')+CR.CATS[q.path||q.end!].name;
+      const tip = trial || found ? hint : clues ? '맞힌 뒤 반응을 확인하자.' : '가까이서 관찰하면 단서가 보인다.';
+      return '<div class="'+(found?'noted':'')+'"><b>'+(trial?bit+' ':'')+type+'</b> '+
+        esc(trial||found||clues ? key : '미확인')+'<p>'+(found?'✓ ':'')+(trial||found?'<strong>'+esc(title)+'</strong> · ':'')+esc(tip)+'</p></div>';
+    }).join('')+'</div>';
+  }
+  function profile(b: Species) {
+    if (!b.level) return '';
+    const hit = b.damage + (b.hits > 1 ? '×'+b.hits : '');
+    return '<div class="isle-stats"><b>추천 '+b.circle+'서클</b><b>위험 Lv.'+b.level+'</b>'+
+      '<span>체력 '+b.hp+'</span><span>피해 '+hit+'</span><span>예고 '+b.windup+'초</span><span>휴식 '+b.rest+'초</span></div>';
+  }
+  function loanHint(b: Species) {
+    if (!Isle.canLink(b)) return '<p class="isle-tip">3 물 탄 · 4 흙 탄</p>';
+    const q = Isle.combined(b);
+    const plan = CR.compile(CR.recipe(q.prop,q.form,q.path,q.end));
+    return '<p class="isle-tip"><b>3 연계</b> '+esc(CR.PROPS[q.prop].name+' '+CR.FORMS[q.form].name)+
+      ' · 마력 '+plan.mana+' · <b>4</b> 흙 탄</p>';
+  }
+  function packHint() {
+    const k = Isle.link;
+    return '<p>실전에서 빈틈을 열면 '+k.radius+'m 안의 같은 무리에도 청록색 ‘틈’이 생긴다. '+
+      '틈이 생긴 동료는 '+k.duration+'초간 피해를 '+k.flank+'배 받고, 내 주문 충전은 '+k.charge+'배 빨라진다. 완벽 회피와 겹치면 더 빠른 쪽만 적용된다.</p>';
+  }
   function drawFoes() {
-    const s = save(); return '<div class="jn-roll"><div class="jn-list">' + Object.keys(kinds).filter(k => (STORY.foes as Record<string, Beast>)[k]).map(k => {
+    const s = save(), trial = FieldView.field.practice;
+    const index = regions.indexOf(region), sample = Isle.list.filter(b => b.region===region);
+    const all = STORY.foes as Record<string, Beast>;
+    const link = (action:string,label:string,val='') => '<button type="button" class="jn-btn" data-do="'+action+'" data-val="'+val+'">'+esc(label)+'</button>';
+    const head = !Isle.practiceMode ? '' : '<div class="isle-tabs">' + link('shelf',trialPage?'도감으로':'모의전 25종',trialPage?'field':'trial')
+      + (trial ? link('stop-trial','모의전 종료') : '') + '</div>';
+    if (trialPage && Isle.practiceMode) {
+      const page = '<div class="isle-tabs">'+link('region','이전','-1')+'<b>'+esc(all[sample[0].key].live)+' '+(index+1)+'/'+regions.length+'</b>'+link('region','다음','1')+'</div>';
+      return '<div class="jn-roll">'+head+page+'<p class="isle-note">서클은 추천 단계, Lv.는 적의 위험도다. 대여 1·2번을 이어 맞히거나 3번 연계로 빈틈을 열자. 보상과 실전 기록은 남지 않는다.</p>'+
+        '<details class="isle-help"><summary>주문 조합과 지형 활용법</summary>'+
+        '<p>융합은 원소를 순서대로 넣자. 형태는 자유다. 공방 공략은 형태와 촉매 자리가 맞으면 어느 성질도 된다.</p>'+
+        '<p>같은 적에게 '+Isle.link.interval+'초 안에 두 조건을 모두 맞히면 '+Isle.link.duration+'초간 피해 배율이 '+Isle.link.power+'배가 된다. 마력은 시전당 최대 '+Isle.link.mana+' 회복하며 같은 적에게는 '+Isle.link.cooldown+'초 뒤 다시 발동한다. 뒤영벌과 늪왕은 제외한다.</p>'+
+        packHint()+
+        '<p>일반적인 밀림 뒤에는 공격 준비를 이어 간다. 빙결이나 자세 붕괴로 끊어 보자. 피해는 한 타 기준이며 연타는 ×로 표시한다.</p>'+
+        '<p>물 성분은 잔불, 바람은 구름, 흙은 진흙 자국을 걷어 낸다. 비나 물에 젖은 일반 생물에게 번개 성분을 맞히면 1.8초 동안 발이 느려진다.</p></details><div class="jn-list">'+sample.map(b=>{
+        const t = all[b.key], result = FieldView.practiceResults[b.key];
+        return '<article class="jn-foe"><div class="jn-who"><span class="jn-pic" data-beast="'+b.key+'" data-met="1"></span><div><h4>'+b.id+' '+esc(b.name)+'</h4><p>'+esc(result ? '이번 연습 · '+result : t.tale)+'</p></div></div>'+profile(b)+'<p class="jn-tell">'+esc(t.how[0])+'</p>'+
+          routes(b.skill,FieldView.practiceFindings[b.key]||0,true,true)+loanHint(b)+
+          (home()?'<div class="isle-actions">'+link('loan','대여 모의전',b.key)+link('trial','내 마법으로',b.key)+'</div>':'<small>마을에서 시작할 수 있다</small>')+'</article>';
+      }).join('')+'</div></div>';
+    }
+    const found = Isle.list.filter(b => b.region==='valley' && J.known(s,b.key).met);
+    const newOnes = found.map(b=>{
+      const t = all[b.key], o = J.known(s,b.key,b.id==='101'), studied = s.research?.[b.key];
+      return '<article class="jn-foe" data-id="'+b.key+'"><div class="jn-who"><span class="jn-pic" data-beast="'+b.key+'" data-met="1"></span><div><h4>'+b.id+' '+esc(b.name)+'</h4><p>격파 '+o.n+' · '+(studied?'관찰 완료':'관찰 전')+'</p></div></div>'+profile(b)+'<p>'+esc(t.tale)+'</p>'+
+        (o.drop?(b.loot==='0'?'<p>별도 보상 없음</p>':'<div class="jn-pay">'+mats(CR.drop(Isle.lootKind[b.loot],null))+'</div>'):'')+
+        (studied||o.how?'<p class="jn-tell">'+esc(t.how[0])+'</p>':'<p>살아 있을 때 가까이서 관찰하자.</p>')+
+        routes(b.skill,s.findings?.[b.key]||0,false,!!(studied||o.how))+(b.key === NEWT ? millNote() : '')+'</article>';
+    }).join('');
+    const note = FieldView.field.expanded ? '골짜기 '+found.length+'/7 · 비가 올 때 못가도 살펴보자. 돌 축대 앞 무리를 정리하면 늪왕에 도전할 수 있다.' : '실험일지를 마치고 마을에 돌아오면 골짜기에 새로운 생물이 나타난다.';
+    return '<div class="jn-roll">'+head+'<p class="isle-note">'+note+'</p>'+
+      (FieldView.field.expanded ? '<details class="isle-help"><summary>무리 공략</summary>'+
+        '<p>한 적에게 융합과 공방 조건을 함께 맞히거나 '+Isle.link.interval+'초 안에 이어 맞혀 빈틈을 열자.</p>'+packHint()+'</details>' : '')+
+      '<div class="jn-list">'+MillView.card()+newOnes+Object.keys(kinds).filter(k => !Isle.byKind[k] && all[k]).map(k => {
       const t = (STORY.foes as Record<string, Beast>)[k], o = J.known(s, k, k === 'giant'), lock = (text: string) => `<p class="jn-lock">${text}</p>`;
       return `<article class="jn-foe${o.met ? '' : ' none'}" data-id="${k}"><div class="jn-who"><span class="jn-pic" data-beast="${k}" data-met="${o.met ? 1 : 0}"></span><div><h4>${o.met ? esc(kinds[k].name) : '?'}</h4>${o.met ? `<p>${esc(t.live)}</p><p>${k === 'giant' ? '이긴' : '쓰러뜨린'} 수 <b>${o.n}</b></p>` : '<p>아직 만나지 못했다</p>'}</div></div>` + (!o.met ? '' : `<p class="jn-tell">${esc(t.tale)}</p>`
         + `<h5>${k === 'giant' ? '이기면 얻는 것' : '떨어뜨리는 것'}</h5>${o.drop ? `<div class="jn-pay">${mats(CR.drop(k, null))}</div>` : lock(k === 'giant' ? '한 번 이기면 알 수 있다' : '한 마리 쓰러뜨리면 알 수 있다')}<h5>상대하는 법</h5>${o.how ? `<ul>${t.how.map(h => `<li>${esc(h)}</li>`).join('')}</ul>` : lock(o.drop ? `${o.left}마리 더 쓰러뜨리면 알 수 있다` : k === 'giant' ? '한 번 이기면 알 수 있다' : '세 마리 쓰러뜨리면 알 수 있다')}`) + '</article>';
@@ -176,24 +287,73 @@ const Journey = (() => {
   /* 의뢰가 가리키는 곳: 살아 있는 사냥감의 무리, 기둥이 선 곳, 마을 공방 가운데 가까운 것 */
   function wayTo(q: Quest) {
     const P = player.pos, near = <T extends { x: number; z: number }>(l: T[]) => l.sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0], stall = { id: 'stall', name: '마을 공방', x: F.STALL.x, z: F.STALL.z }; if (J.phase(save(), q) === 'ready') return stall;
+    if (q.id === TRACKS) {
+      if (!valleyReady()) return null;
+      // 실험일지를 푼 직후에는 아직 창이 열려 있어 첫 교체가 다음 프레임에 일어난다.
+      const field = FieldView.field;
+      const pack = field.packs.find((p: any) => p.foes.some((f: any) => f.kind === NEWT && !f.dead)
+        || (!field.expanded && home() && Isle.valley(p.x, p.z, p.kinds, false).includes(NEWT)));
+      return pack ? { id: '', name: '도롱뇽 물길', x: pack.x, z: pack.z } : null;
+    }
     const g = q.goals[J.goalOf(save(), q)]; if (g.type === 'make') return stall; if (g.type === 'fell') return near((FieldView.columns() as { kind: string; x: number; z: number }[]).map(c => ({ id: '', name: c.kind === 'slab' ? '선돌' : '돌기둥', x: c.x, z: c.z }))) || null;
     const wants = (k: string) => g.type === 'kill' ? k === g.of : g.type === 'take' ? !!CR.drop(k, null)[g.of as string] && k !== 'giant' : k !== 'giant';
     const packs = (FieldView.field.packs as any[]).filter(p => p.foes.some((f: any) => !f.dead && wants(f.kind))).map(p => ({ id: '', name: (names[g.type === 'kill' ? g.of as string : p.kinds.find(wants)] || '사냥감') + ' 무리', x: p.x, z: p.z })); return near(packs) || null;
   }
+  // 재료는 새 의뢰나 저장 키를 만들지 않고 사용 중인 지도 깃발 하나로 추적한다.
+  function materialTargets(key: string, count: number) {
+    const targets: { x: number; z: number; name: string; hint: string }[] = [];
+    if (!home() || !CR.MATS.includes(key) || !(count > 0)) return targets;
+    const P = player.pos, field = FieldView.field;
+    const packs = field.packs.filter((p: any) => F.world.open || F.zoneOf(p.z).id !== 'valley')
+      .sort((a: any, b: any) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
+    if (key === 'stone') {
+      for (const c of FieldView.columns()) {
+        targets.push({ x: c.x, z: c.z, name: '돌기둥 · 석재', hint: '기둥을 넘어뜨려 적을 깔자' });
+      }
+      return targets.sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
+    }
+    for (const pack of packs) for (const f of pack.foes) {
+      if (f.dead || f.trial || (f.kind === 'giant' && key !== 'moss')) continue;
+      const species = Isle.byKind[f.kind];
+      const loot = species ? Isle.lootKind[species.loot] : f.kind;
+      const drop = CR.drop(loot, key === 'char' ? 'burn' : null)[key];
+      if (!drop) continue;
+      const name = kinds[f.kind].name, hits = Math.ceil(count / drop);
+      const hint = key === 'char' ? '불이 붙은 채로 잡자' : name + ' ' + hits + '마리 직접 잡기';
+      targets.push({ x: pack.x, z: pack.z, name: name + ' · ' + CR.CATS[key].name, hint });
+      break;
+    }
+    return targets;
+  }
+  function traceMaterial(key: string, count: number) {
+    for (const { x, z, name, hint } of materialTargets(key, count)) {
+      if (!FieldView.map.go({ id: '', name, x, z })) continue;
+      closeShop();
+      FieldView.tell(CR.CATS[key].name + ' ' + count + '개 부족 · ' + hint, 4);
+      return true;
+    }
+    return false;
+  }
+
   function drawQuests() {
-    const s = save(), at = home(), list = data.quests.slice().sort((a, b) => ORDER[J.phase(s, a)] - ORDER[J.phase(s, b)]);
-    const sky = FieldView.forecast(), log = Evidence.card({ home: at, open: F.world.open, px }), first = Evidence.going(); /* 증거를 하나라도 적은 뒤 맞춰 볼 때까지는 맨 앞, 그 밖에는 의뢰 뒤다: 처음 온 사람에게는 첫 의뢰가 먼저 보이고, 맨 위의 띠(lead)가 카드로 데려간다 */ return '<div class="jn-roll"><div class="jn-list">' + Evidence.lead(px) + (sky.length ? WeatherView.board(sky, e => !!CR.PROPS[e], px, FieldView.farForecast()) : '') + (first ? log : '') + list.map(q => {
+    const s = save(), at = home(), list = data.quests.filter(visibleQuest).sort((a, b) => ORDER[J.phase(s, a)] - ORDER[J.phase(s, b)]
+      || Number(b.id === TRACKS) - Number(a.id === TRACKS));
+    const valleySky = at && valleyReady() ? FieldView.farForecast()?.list[0] : null;
+    const daily = valleySky ? '<p class="jn-hint">' + (valleySky === 'rain' ? '오늘은 비 · 남쪽 못에서 빗등해파리를 찾아보자.' : '오늘은 돌 축대에서 갑충의 옆구리를 노려 보자.') + '</p>' : '';
+    const sky = FieldView.forecast(), log = Evidence.card({ home: at, open: F.world.open, px }), first = Evidence.going(); /* 증거를 하나라도 적은 뒤 맞춰 볼 때까지는 맨 앞, 그 밖에는 의뢰 뒤다: 처음 온 사람에게는 첫 의뢰가 먼저 보이고, 맨 위의 띠(lead)가 카드로 데려간다 */ return '<div class="jn-roll"><div class="jn-list">' + Evidence.lead(px) + (sky.length ? WeatherView.board(sky, e => !!CR.PROPS[e], px, FieldView.farForecast()) : '') + daily + (first ? log : '') + list.map(q => {
       const p = J.phase(s, q), t = tale(q.id), goals = p === 'done' ? '' : q.goals.map((g, i) => { const n = J.gotOf(s, q, i), full = n >= g.n; return `<div class="jn-goal${full ? ' full' : ''}"><span>${esc(fill(t.goals[i]))}</span><b>${p === 'open' ? g.n : n + '/' + g.n}</b>` + (g.n <= 8 ? `<div aria-hidden="true">${Array.from({ length: g.n }, (_, j) => `<span${j < n ? '' : ' class="no"'}>${px('t_' + g.type, 3)}</span>`).join('')}</div>` : '') + '</div>'; }).join('');
       const way = p === 'on' || p === 'ready' && !at ? `<button type="button" class="jn-btn go" data-do="way" data-val="${q.id}">길 찾기</button>` : '', btn = p === 'done' ? '' : p === 'on' ? (s.track === q.id ? '' : `<button type="button" class="jn-btn" data-do="follow" data-val="${q.id}">화면에 띄우기</button>`)
         : p === 'ready' && !at ? '' : `<button type="button" class="jn-btn go" data-do="${p === 'open' ? 'accept' : 'claim'}" data-val="${q.id}"${at ? '' : ' disabled'}>${at ? (p === 'open' ? '받기' : '보상 받기') : '마을에서 받기'}</button>`;
+      const extra = q.id === TRACKS ? millNote() : '';
+      const gift = q.id === TRACKS ? '식물 벽 메모' : mats(q.reward);
       return `<article class="jn-quest ${p}${p === 'on' && s.track === q.id ? ' track' : ''}" data-id="${q.id}"><i class="px px-pin"></i><div class="jn-who"><span class="jn-face">${px(FACE[q.goals[0].type] || 'scroll', 3)}</span><div><h4>${esc(t.title)}</h4>${p === 'done' ? '' : `<p>${esc(fill(t.text))}</p>`}</div></div>`
-        + (p === 'done' ? `<strong class="jn-stamp${stamped === q.id ? ' hit' : ''}">완료</strong>` : `${goals}<p class="jn-hint">${esc(fill(t.where))}</p><footer><div class="jn-pay"><small>보상</small>${mats(q.reward)}</div><div class="jn-do">${btn}${way}</div></footer>`) + '</article>';
+        + (p === 'done' ? `<strong class="jn-stamp${stamped === q.id ? ' hit' : ''}">완료</strong>` : `${goals}<p class="jn-hint">${esc(fill(t.where))}</p><footer><div class="jn-pay"><small>보상</small>${gift}</div><div class="jn-do">${btn}${way}</div></footer>`) + extra + '</article>';
     }).join('') + `${first ? '' : log}</div><div class="jn-again">${J.stepOf(s, data) ? '<button type="button" class="jn-btn" data-do="skip">첫 안내 건너뛰기</button>' : '<button type="button" class="jn-btn" data-do="replay">첫 안내 다시 보기</button>'}</div></div>`;
   }
   // 어느 탭에서나 아래에 있다. 폰에는 멈춤 화면이 따로 없어 메뉴가 그 일을 한다: 열면 멈추고, 닫으면 이어진다. 싸우는 중에 막는 것은 지도의 '바로 돌아가기'와 같은 규칙이다
   function leaveRow() { const no = FieldView.fighting(); return (state.tab === 'quest' ? Evidence.lead() : '') + (home() ? '<button type="button" class="jn-btn" data-do="shop">공방 열기</button>' : '') + `<button type="button" class="jn-btn" data-do="home"${no ? ' disabled' : ''}>${no ? '싸우는 중에는 못 돌아간다' : '마을로 돌아가기'}</button><button type="button" class="jn-btn" data-do="quit">처음 화면으로</button>`; }
   function draw(top?: boolean) {
-    const body = get('jn-body'), roll = () => body.querySelector('.jn-roll') as HTMLElement | null, at = roll() ? roll()!.scrollTop : 0, n = home() ? data.quests.filter(q => J.phase(save(), q) === 'ready').length : 0; get('jn-in').className = state.tab; Settings.leave();
+    const body = get('jn-body'), roll = () => body.querySelector('.jn-roll') as HTMLElement | null, at = roll() ? roll()!.scrollTop : 0, n = home() ? data.quests.filter(q => visibleQuest(q) && J.phase(save(), q) === 'ready').length : 0; get('jn-in').className = state.tab; Settings.leave();
     get('jn-tabs').innerHTML = win!.classList.contains('alone') ? '' : TABS.map(([k, t, i]) => `<button type="button" role="tab" data-do="tab" data-val="${k}" aria-selected="${state.tab === k}">${px(i, 2)}<span>${t}</span>${k === 'quest' && n ? `<em aria-label="받을 보상 ${n}개">${n}</em>` : ''}</button>`).join('');
     get('jn-foot').innerHTML = IS_TOUCH && !win!.classList.contains('alone') ? leaveRow() : '';
     if (state.tab === 'set') { body.innerHTML = '<div id="jn-set"></div>'; get('jn-note').textContent = ''; Settings.mount(get('jn-set')); return; }
@@ -203,15 +363,25 @@ const Journey = (() => {
   }
   function act(what: string, val: string) {
     const s = save(), q = questOf(val), shopS = shopSave(); state.note = ''; let top = false; if (what !== 'claim') SFX.select();
+    if (q && !visibleQuest(q)) return;
+    if (what === 'plant-plan') {
+      if (home() && plantHint()) { hide(); after = null; openShop('field', true); Workshop.act('plant-plan', '', null); }
+      return;
+    }
     if (what === 'close') { close(); return; } if (what === 'tab') { if (val === 'map') { toMap(); return; } top = state.tab !== val; state.tab = val; }
+    else if (what === 'shelf' && Isle.practiceMode) { trialPage=val==='trial'; top=true; }
+    else if (what === 'region') { region=regions[(regions.indexOf(region)+regions.length+Number(val))%regions.length]; top=true; }
+    else if ((what === 'trial' || what === 'loan') && home() && FieldView.practice(val,what === 'loan')) { state.from='play'; close(); return; }
+    else if (what === 'stop-trial' && FieldView.field.practice && FieldView.field.phase==='play') { FieldView.goHome(); state.from='play'; close(); return; }
     else if (what === 'home') { if (FieldView.fighting()) return; FieldView.goHome(); state.from = 'play'; close(); return; } else if (what === 'quit') { get('quit-btn').click(); return; } else if (what === 'shop') { if (home()) { hide(); after = null; openShop('field', true); } return; }
     else if (what === 'sel') state.sel = +val; else if (what === 'look') state.mat = val; else if (what === 'wear') FieldView.wear(val);
     else if (what === 'way' && q) { const to = wayTo(q); J.follow(s, val); keep(); if (to && FieldView.map.go(to)) { state.from = 'play'; close(); FieldView.tell(`${to.name}까지 길을 표시했다`, 2.4); return; } state.note = to ? '여기에서는 갈 길이 없다' : '지금 들판에 남은 사냥감이 없다. 마을에 들렀다 나오면 다시 나타난다.'; }
+    else if (what === 'mill-go') { if (FieldView.map.go(MillView.goal)) { state.from = 'play'; close(); FieldView.tell('방앗간 옆 물레까지 길을 표시했다', 2.4); return; } state.note = '여기에서는 갈 길이 없다'; }
     else if (what === 'log-go') { draw(); Evidence.show(); return; } else if (what === 'log-pick') Evidence.pick(val); else if (what === 'log-check') Evidence.check(home());
     else if (what === 'log-way') { const to = Evidence.wayTo(val); if (to && FieldView.map.go(to)) { state.from = 'play'; close(); FieldView.tell(`${to.name}까지 길을 표시했다`, 2.4); return; } state.note = to ? '여기에서는 갈 길이 없다' : '지금은 갈 곳이 없다'; }
     else if (what === 'equip' && home()) { CR.equip(shopS, +val, state.sel); saveShop(); } else if (what === 'unequip' && home()) { if (CR.unequip(shopS, state.sel)) saveShop(); }
     else if (what === 'accept' && q && home() && J.accept(s, q)) { keep(); FieldView.accepted(q); state.note = `‘${tale(q.id).title}’ 의뢰를 받았다`; }
-    else if (what === 'claim' && q && home()) { const pay = J.claim(s, q, data); if (pay) { CR.add(shopS.mats, pay); saveShop(); keep(); stamped = q.id; state.note = '보상을 받았다: ' + CR.listMats(pay); for (const [i, f] of [659, 880, 1319].entries()) K.bell(f, 0.08, i * 0.09); } } // 재료를 먼저 적는다: 두 저장 사이에 꺼져도 보상을 잃지 않는다
+    else if (what === 'claim' && q && home()) { const pay = J.claim(s, q, data); if (pay) { if (q.id !== TRACKS) { CR.add(shopS.mats, pay); saveShop(); } keep(); stamped = q.id; state.note = q.id === TRACKS ? '도감에 식물 벽 메모를 남겼다' : '보상을 받았다: ' + CR.listMats(pay); for (const [i, f] of [659, 880, 1319].entries()) K.bell(f, 0.08, i * 0.09); } } // 재료를 먼저 적는다: 두 저장 사이에 꺼져도 보상을 잃지 않는다
     else if (what === 'follow' && J.follow(s, val)) keep(); else if (what === 'skip') { J.skip(s); keep(); state.note = '첫 안내를 건너뛰었다'; } else if (what === 'replay') { replay(); state.from = 'play'; close(); return; }
     draw(top); stamped = ''; // 다시 그려도 키보드 초점이 있던 단추로 돌아간다
     const f = document.querySelector<HTMLElement>(`#jn-win [data-do="${what}"][data-val="${val}"]`); if (f) f.focus({ preventScroll: true });
@@ -227,11 +397,11 @@ const Journey = (() => {
   function trap(e: KeyboardEvent) { const l = [...document.querySelectorAll<HTMLElement>('#jn-win button:not(:disabled), #jn-win textarea')].filter(b => b.offsetParent), i = l.indexOf(document.activeElement as HTMLElement), at = e.shiftKey ? 0 : l.length - 1; if (i < 0 || i === at) { e.preventDefault(); l[e.shiftKey ? l.length - 1 : 0].focus(); } }
 
   /* ---------------- 본편과 field-view.ts가 부르는 것 ---------------- */
-  function enter() { if (!ui) make(); seat = shown = ''; last = null; base = -1; walked = 0; endT = 0; if (save().guide.state === 'new') { J.begin(save(), data); keep(); } }
+  function enter() { trialPage=false; region="valley"; if (!ui) make(); seat = shown = ''; last = null; base = -1; walked = 0; endT = 0; if (save().guide.state === 'new') { J.begin(save(), data); keep(); } }
   function leave() { if (state.open) { hide(); after = null; } }
   // 공방이 열릴 때: 안내가 마법 만들기를 기다리고 있으면 무엇을 누를지 알려 준다
   function shopHint() { const step = J.stepOf(save(), data); if (step && step.type === 'make') { shop.tab = 'mix'; shop.note = tip(step.id).shop || ''; } }
-  const ids = () => shopSave().spells.map((q: { id: number }) => q.id), pack = () => [...J.pack(save(), ids()) as unknown[], Evidence.pack()]; // 연구일지는 여섯째 칸(EvidenceRules.SLOT)
+  const ids = () => shopSave().spells.map((q: { id: number }) => q.id), pack = () => [...J.pack(save(), ids()) as unknown[], Evidence.pack(), ...(save().research || save().findings ? [save().research || {}] : []), ...(save().findings ? [save().findings] : [])]; // 연구일지는 여섯째 칸(EvidenceRules.SLOT)
   // 코드로 공방을 바꾼 바로 뒤에 부른다. 진행이 담기지 않은 옛 코드면 지금 진행을 그대로 둔다
   function load(more: unknown) { const s = J.unpack(more, ids()); if (s) book.save = s; else J.unlink(save()); book.broken = false; keep(); Evidence.load(more); return !!s; }
   const stored = () => book.ok && Evidence.stored(); // 마지막 저장이 기기에 남았는가
@@ -310,7 +480,27 @@ const Journey = (() => {
   .jn-list { display: grid; gap: 18px 14px; padding: 18px 14px 4px; } .jn-quest { display: flex; flex-direction: column; min-width: 0; padding: 4px 6px 3px; } .jn-quest > .px-pin { position: absolute; left: calc(50% - 10px); top: -21px; width: 21px; height: 21px; } .jn-quest .jn-who { align-items: flex-start; } .jn-quest .jn-who p { padding-top: 3px; }
   .jn-goal { display: grid; grid-template-columns: 1fr auto; gap: 5px 8px; padding-top: 9px; } .jn-goal b { font-size: 18px; } .jn-goal > div { grid-column: 1 / 3; display: flex; flex-wrap: wrap; gap: 6px; } .jn-goal > div span { height: 24px; } .jn-goal .no { opacity: .26; filter: grayscale(1); } .jn-goal.full b { color: #2f6b22; }
   .jn-quest footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 8px; } .jn-pay { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px 10px; } .jn-pay small { flex: 0 0 100%; font-size: 12px; line-height: 16px; color: #5b3516; } .jn-do { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; } .jn-quest.track { filter: drop-shadow(0 0 2px #ffd34d) drop-shadow(0 0 5px #ffb32c); } .jn-gift { display: inline-flex; align-items: flex-end; } .jn-gift b { margin-left: 1px; font-size: 18px; line-height: 18px; } .jn-tag { padding-bottom: 6px; color: #5b3516; text-align: right; }
+  .jn-mill-note { margin: 9px 0 3px; padding: 10px; border-left: 4px solid #438457; background: #eff5c4ad; color: #284729; }
+  .jn-mill-note p { margin: 5px 0; } #jn-body .jn-mill-note .jn-btn { width: 100%; min-height: 46px; padding: 2px; font-size: 16px; }
   .jn-quest.done { align-self: start; } .jn-quest.done .jn-who { align-items: center; padding-right: 86px; opacity: .5; } .jn-stamp { position: absolute; right: 10px; top: 14px; padding: 5px 9px 7px; font-size: 24px; line-height: 26px; color: #b3271c; border: 4.5px double #b3271c; transform: rotate(-9deg); opacity: .88; } .jn-stamp.hit { animation: jn-stamp .24s cubic-bezier(.3,0,.6,1); } @keyframes jn-stamp { from { transform: rotate(-2deg) scale(2.1); opacity: 0; } 70% { transform: rotate(-9deg) scale(.94); opacity: 1; } } @media (prefers-reduced-motion: reduce) { .jn-stamp.hit { animation: none; } }
+  .isle-tabs { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; padding:6px 8px; gap:6px; color:#5c311c; text-align:center; }
+  .isle-note { padding:5px 14px; margin:0; color:#603719; font-size:14px; line-height:1.55; }
+  .isle-tabs b { font-size:14px; }
+  .isle-help { margin:0 14px; color:#613719; font-size:14px; line-height:1.5; word-break:keep-all; }
+  .isle-help summary { min-height:44px; line-height:44px; cursor:pointer; text-decoration:underline; }
+  .isle-help p { margin:0 0 8px; }
+  .isle-routes { margin:8px 0; font-size:14px; line-height:1.45; word-break:keep-all; overflow-wrap:anywhere; }
+  .isle-routes > div { padding:6px 8px; border-left:3px solid #895126; background:#fff4cf80; }
+  .isle-routes > div + div { margin-top:5px; border-color:#466458; }
+  .isle-routes b { color:#773115; margin-right:4px; }
+  .isle-routes .noted { background:#e3eeacb0; color:#204827; }
+  #jn-win .isle-routes p { margin:2px 0 0; line-height:1.5; }
+  .isle-stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px 8px; margin:6px 0; padding:7px 8px; border-block:1px solid #ac814a; background:#ffefc063; color:#563519; font-size:13px; line-height:1.45; font-variant-numeric:tabular-nums; }
+  .isle-stats b { color:#275343; }
+  #jn-win .isle-tip { margin:6px 0 10px; color:#6a3816; font-size:14px; line-height:1.5; word-break:keep-all; }
+  .isle-actions { display:flex; flex-wrap:wrap; gap:6px; }
+  #jn-win .isle-tabs button, #jn-win .isle-actions button { min-height:44px; }
+  #jn-win .isle-actions button { flex:1 0 auto; padding:4px 7px; font-size:14px; }
   .jn-again { padding: 12px 14px 16px; text-align: center; } @media (min-width: 620px) { .jn-list { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
   @media (orientation: portrait) and (max-width: 700px) { :is(.bag, .book, .me) #jn-body { flex-direction: column; } #jn-tabs { flex-wrap: wrap; }  #jn-in header { position: relative; } #jn-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); } #jn-tabs button { min-height: 48px; flex-direction: column; gap: 1px; font-size: 12px; line-height: 14px; } #jn-win:not(.alone) #jn-x { position: absolute; right: 0; top: 52px; width: calc((100% - 12px) / 4); height: 48px; } .jn-stand { flex: 0 0 auto; padding-top: 6px; } .jn-stand .jn-pic { width: 192px; } #jn-set { flex-direction: column; } #jn-set nav { flex: none; padding: 8px 8px 0; display: grid; gap: 6px; } .st-set { grid-template-columns: 44px repeat(3, minmax(0, 1fr)); align-items: center; } .st-set + .st-set { margin-top: 0; } .st-set button { font-size: 15px !important; } #jn-set .st-body { padding: 8px; } .jn-slip { flex: 0 0 auto; max-width: none; max-height: 58%; min-height: 226px; margin: 0 8px 8px; align-self: stretch; } }
   @media (max-width: 359px) { .book .jn-slip { min-height: 0; margin: 0 2px 4px; } .jn-put { grid-template-columns: repeat(5, minmax(44px, 1fr)); gap: 4px; } .book .jn-face, .book .jn-tell + .jn-hint, .book .jn-hint:has(+ .jn-put) { display: none; } }
@@ -326,6 +516,6 @@ const Journey = (() => {
   @media (max-height: 600px) { .jn-stand .jn-pic { width: min(100%, 192px); } .jn-slip .jn-hint.more { display: none; } .jn-sack { padding-top: 8px; } .jn-sack h3:not(:first-child) { margin-top: 8px !important; } .jn-mats, .jn-belt { margin-top: 4px; } .jn-mat { height: 62px; } #jn-in header { padding-bottom: 5px; } #jn-foot:not(:empty) { padding-top: 5px; } }
   `;
   Object.defineProperty(state, 'busy', { get: () => state.open || HudSeat.open || !!(FieldView.on && FieldView.map && FieldView.map.open) }); // 메뉴·지도·단추 옮기기 가운데 하나라도 떠 있다
-  return Object.assign(state, { settings, wayTo, tell, frame, show: open, close, enter, leave, shopHint, px, skinOn: makeWin, art: (k: string) => !!rows[k], pack, load, stored, guiding, breaking, lineOf, signAt });
+  return Object.assign(state, { plantHint, materialTargets, traceMaterial, discover, study, settings, wayTo, tell, frame, show: open, close, enter, leave, shopHint, px, skinOn: makeWin, art: (k: string) => !!rows[k], pack, load, stored, guiding, breaking, lineOf, signAt });
 })();
 export default Journey;

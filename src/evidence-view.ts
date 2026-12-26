@@ -30,7 +30,8 @@ const Evidence = (() => {
       const t = E.TABLE[id], n = s.notes[id], got = E.has(s, id), shut = id === E.W && !o.open && !got, half = !got && n ? n.seen.map(k => found[k]).join(' ') + ' ' + TEXT.tell.one + '.' : '', text = got ? found[id === E.E ? n.seen[0] : id] : shut ? TEXT.shut : half || fill(words(TEXT.where)[id]);
       return `<div class="jn-clue${got ? ' got' : ''}" data-id="${id}"><span>${o.px(ICON[t.kind], 2)}</span><div><h5>${TEXT.kinds[t.kind]}${got ? ' <em>적었다</em>' : ''}</h5><p>${text}</p>${ask ? `<div class="jn-pick" role="group" aria-label="${TEXT.kinds[t.kind]}: ${TEXT.ask}">${Object.entries(TEXT.about3).map(([k, name]) => btn('log-pick', id + ':' + k, name, picks[id] === k ? ' on' : '', ` aria-pressed="${picks[id] === k}"`)).join('')}</div>` : ''}</div>${got || shut || all ? '' : btn('log-way', id, '길 찾기')}</div>`;
     }).join('');
-    const foot = s.solved ? '' : ask ? `<footer><p class="jn-hint${hint ? ' say' : ''}" role="status">${hint || TEXT.ask}</p>${btn('log-check', '', '맞춰 보기', ' go')}</footer>` : all ? `<p class="jn-hint">${TEXT.away}</p>` : '';
+    const mill = s.notes['exp.valley.mill']?.got ? '역회전 탁본 · 물이 멎은 뒤에도 축의 물금이 거꾸로 찼다.' : '도감에서 물레방앗간의 망령을 찾아보자.';
+    const foot = s.solved ? '<p class="jn-hint">' + mill + '</p>' : ask ? `<footer><p class="jn-hint${hint ? ' say' : ''}" role="status">${hint || TEXT.ask}</p>${btn('log-check', '', '맞춰 보기', ' go')}</footer>` : all ? `<p class="jn-hint">${TEXT.away}</p>` : '';
     const lost = book.locked ? TEXT.locked : book.broken ? TEXT.broken : '', stamp = hit ? ' hit' : ''; hit = false;
     return `<article class="jn-log${s.solved ? ' done' : ''}"><i class="px px-pin"></i><div class="jn-who"><span class="jn-face">${o.px('book', 4)}</span><div><h4>${TEXT.title} <small>${E.count(s)}/${E.IDS.length}</small></h4><p>${s.solved ? TEXT.end : TEXT.text}</p></div></div>${rows}${foot}${lost ? `<p class="jn-hint">${lost}</p>` : ''}${s.solved ? `<strong class="jn-stamp${stamp}">완료</strong>` : ''}</article>`;
   }
@@ -74,6 +75,6 @@ const Evidence = (() => {
   .jn-log.done { align-self: start; } .jn-log.done .jn-who { padding-right: 86px; } @media (max-width: 359px) { .jn-log > .jn-who .jn-face { display: none; } .jn-clue { flex-wrap: wrap; } .jn-clue > div { flex-basis: calc(100% - 34px); } .jn-clue > .jn-btn { margin-left: auto; } .jn-log footer { display: block; } .jn-log footer .jn-btn { display: block; margin: 6px 0 0 auto; } }
   `;
   const going = () => !book.save.solved && Object.keys(book.save.notes).length > 0;
-  return { book, rules: E, going, offer, rest, use, card, lead, low, show, pick, check, wayTo, pack, load, CSS, stored: () => book.ok };
+  return { book, keep: () => E.keep(book, store), rules: E, going, offer, rest, use, card, lead, low, show, pick, check, wayTo, pack, load, CSS, stored: () => book.ok };
 })();
 export default Evidence;

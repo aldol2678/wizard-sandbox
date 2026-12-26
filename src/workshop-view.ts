@@ -120,6 +120,11 @@ function cardMake(s: Save) {
 function opt(doing: string, val: string, on: boolean, icon: string, title: string, sub: string, off = '') {
   return `<button type="button" class="ws-opt${on ? ' on' : ''}${off ? ' off' : ''}" data-do="${doing}" data-val="${esc(val)}" aria-pressed="${on}"${off ? ' aria-disabled="true"' : ''}>${icon}<span><b>${esc(title)}</b><small>${esc(off || sub)}</small></span></button>`;
 }
+// 도감에서 보낸 본보기. 속성과 형태의 해금 여부는 다른 조합과 똑같이 확인한다.
+function plantPlan() {
+  if (st.where !== 'field' || !Journey.plantHint() || !CR.PROPS.plant || CR.PROPS.plant.unlock || !CR.FORMS.wall || CR.FORMS.wall.unlock || !CR.CATS.wood) return null;
+  return CR.recipe('plant', 'wall', 'wood') as Recipe;
+}
 function paneMake(s: Save) {
   const r = mixOf(), part = st.part;
   const parts = PARTS.map(([k, label]) => {
@@ -134,6 +139,11 @@ function paneMake(s: Save) {
     filter = '<div class="ws-filter" role="group" aria-label="속성 거르기">' + [['all', '모두'], ...groups.map(k => [k, GROUPS[k] || k]), ['sample', '본보기']].map(([k, t]) => `<button type="button" class="jn-btn${g === k ? ' on' : ''}" data-do="group" data-val="${k}" aria-pressed="${g === k}">${t}</button>`).join('') + '</div>';
     list = g === 'sample' ? CR.PRESETS.map((p: Recipe, i: number) => opt('preset', String(i), !r.path && !r.end && p.prop === r.prop && p.form === r.form, medal(p, 36), p.name, CR.mixName(p))).join('')
       : Object.keys(CR.PROPS).filter(k => g === 'all' || CR.PROPS[k].group === g).map(k => { const P = CR.PROPS[k]; return opt('prop', k, r.prop === k, `<i class="ws-dot" style="${dot(k)}"></i>`, P.name, P.els.length > 1 ? P.els.map((e: string) => (CR.ELEMENTS[e] || { name: e }).name).join(' + ') + ' · ' + P.does : P.does, P.unlock || ''); }).join('');
+    const wall = plantPlan();
+    if (wall && (g === 'all' || g === 'sample' || g === CR.PROPS.plant.group)) {
+      const on = r.prop === wall.prop && r.form === wall.form && r.path === wall.path && !r.end;
+      list = opt('plant-plan', '', on, medal(wall, 36), '식물 벽 · 도감', '물 + 흙 · 먼저 목재 · 마력 ' + CR.compile(wall).mana) + list;
+    }
   } else if (part === 'form') {
     head = '형태'; tip = `${CR.FORMS[r.form].good}에게 좋고, ${CR.FORMS[r.form].bad}에게 약하다`;
     list = Object.keys(CR.FORMS).map(k => opt('form', k, r.form === k, medal({ prop: r.prop, form: k, path: null, end: null }, 36), CR.FORMS[k].name, CR.FORMS[k].does, CR.FORMS[k].unlock || '')).join('');
@@ -148,10 +158,35 @@ function paneMake(s: Save) {
   }
   return `<div class="ws-parts" role="group" aria-label="부품 세 칸">${parts}</div><div class="ws-line"><h3>${head}</h3><p>${esc(tip)}</p></div>${filter}<div class="ws-opts ws-roll${part === 'cat' ? ' wide' : ''}" data-keep="opts">${list}</div>`;
 }
+// 재료를 바꿔 낼 수 있으면 실제로 더 필요한 개수까지만 추적한다.
+function shortage(s: Save, c: Cat | Recipe) {
+  const need = CR.makeNeed(c), q = CR.quote(s.mats, need);
+  if (q.pay) return null;
+  const key = q.lack || Object.keys(need).find(k => need[k] > (s.mats[k] || 0));
+  if (!key) return null;
+  const own = s.mats[key] || 0, lack = need[key] - own;
+  for (let count = 1; count < lack; count++) {
+    if (CR.quote({ ...s.mats, [key]: own + count }, need).pay) return { key, count };
+  }
+  return { key, count: lack };
+}
+function traceButton(s: Save, c: Cat | Recipe) {
+  const missing = shortage(s, c);
+  if (!missing) return '';
+  const target = Journey.materialTargets(missing.key, missing.count)[0];
+  return `<button type="button" class="jn-btn go ws-main-btn" data-do="trace-material" data-hint="${esc(target?.hint || '사냥감이 돌아오면 다시 찾아보자')}">${esc(CR.CATS[missing.key].name)} ${missing.count}개 부족 · 추적</button>`;
+}
 function footMake(s: Save) {
   const r = mixOf(), q = CR.makeQuote(s, r), full = CR.held(s) >= CR.KEEP, pay = q.way === 'shelf' ? '촉매 1' : q.pay ? CR.listMats(q.pay) : '';
   const left = st.where === 'field' ? '<button type="button" class="jn-btn" data-do="close">들판으로</button>'
     : st.ask === 'go' ? '<button type="button" class="jn-btn" data-do="walk">직접 쏴 보기</button><button type="button" class="jn-btn" data-do="invade">⚔ 침략</button>' : '<button type="button" class="jn-btn" data-do="go">나가서 쓰기</button>';
+  if (st.where === 'field' && !full && !q.pay) {
+    if (q.way === 'unknown') {
+      const need = CR.makeNeed(r), cost = CR.quote(s.mats, need).pay || need;
+      return left + `<button type="button" class="jn-btn go ws-main-btn" data-do="tobrew">달이러 가기 · ${esc(CR.listMats(cost))}</button>`;
+    }
+    return left + traceButton(s, r);
+  }
   return left + (st.ask === 'go' ? '<button type="button" class="jn-btn" data-do="ask" data-val="">그만</button>'
     : `<button type="button" class="jn-btn go ws-main-btn" data-do="make"${q.pay && !full ? '' : ' disabled'}>${full ? '내 마법이 가득 찼다' : q.way === 'unknown' ? '먼저 달여야 한다' : !q.pay ? (q.lack ? CR.CATS[q.lack].name + ' 모자람' : '재료가 모자라다') : '만들기 · ' + (pay || '공짜')}</button>`);
 }
@@ -192,7 +227,9 @@ function footBrew(s: Save) {
   if (st.brewed) return `<button type="button" class="jn-btn ws-slim" data-do="anew">새로</button><button type="button" class="jn-btn" data-do="unbrew"${CR.onShelf(s, st.brewed.key) ? '' : ' disabled'}>도로 풀기</button><button type="button" class="jn-btn go ws-main-btn" data-do="tomagic">이 촉매로 마법 만들기</button>`;
   const c = st.cat, on = !!(c.path || c.end), q = CR.quote(s.mats, CR.makeNeed(c)), full = CR.shelfCount(s) >= CR.SHELF;
   const label = !on ? '재료를 넣는다' : full ? '선반이 가득 찼다' : !q.pay ? (q.lack ? CR.CATS[q.lack].name + ' 모자람' : '재료가 모자라다') : '달이기 · ' + CR.listMats(q.pay);
-  return `<button type="button" class="jn-btn" data-do="clear"${on || c.heat ? '' : ' disabled'}>비우기</button><button type="button" class="jn-btn go ws-main-btn" data-do="brew"${on && !full && q.pay ? '' : ' disabled'}>${label}</button>`;
+  const clear = `<button type="button" class="jn-btn" data-do="clear"${on || c.heat ? '' : ' disabled'}>비우기</button>`;
+  if (st.where === 'field' && on && !full && !q.pay) return clear + traceButton(s, c);
+  return clear + `<button type="button" class="jn-btn go ws-main-btn" data-do="brew"${on && !full && q.pay ? '' : ' disabled'}>${label}</button>`;
 }
 function paneBook(s: Save) {
   const secrets = Object.keys(CR.SECRETS), got = (id: string) => s.book.includes(CR.catKey(CR.SECRETS[id])), half = new Set(s.hints.map(h => h.split(':')[0]).filter(id => has(CR.SECRETS, id) && !got(id))).size;
@@ -266,7 +303,8 @@ function draw() {
   $('card').innerHTML = mode === 'make' ? cardMake(s) : mode === 'pick' ? cardPick(s) : mode === 'brew' ? cardCat(s, catNow(), st.brewed) : mode === 'book' ? cardBook(s) : cardMine(s);
   $('pane').innerHTML = mode === 'make' ? paneMake(s) : mode === 'pick' ? panePick(s) : mode === 'brew' ? paneBrew(s) : mode === 'book' ? paneBook(s) : paneMine(s);
   $('foot').innerHTML = mode === 'make' ? footMake(s) : mode === 'pick' ? footPick(s) : mode === 'brew' ? footBrew(s) : mode === 'book' ? footBook(s) : footMine(s);
-  $('note').textContent = st.note || (shopStoreOk ? '' : '이 브라우저에는 저장할 수 없다. 설정의 ‘저장’에서 코드를 복사해 두자.');
+  const hunt = $('foot').querySelector<HTMLElement>('[data-hint]')?.dataset.hint;
+  $('note').textContent = (shopStoreOk ? (hunt || st.note) : '이 브라우저에는 저장할 수 없다. 설정의 ‘저장’에서 코드를 복사해 두자.');
   $('cap').textContent = st.cap || (st.where === 'run' ? '' : mode === 'pick' ? '칸을 고르면 그리로 날아간다' : alch() ? `${st.from ? '고르던' : st.base + 1 + '번'} ${CR.mixName(baseOf(s))}에 얹어 쏜다` : '고른 마법을 허수아비에게 되풀이해 쏜다');
   win.querySelectorAll<HTMLElement>('[data-medal]').forEach(e => { const [q, px, on] = medals[+e.dataset.medal!] as [Recipe | null, number, boolean]; try { e.appendChild(HUD.medal(q && has(CR.FORMS, q.form) ? q : null, px, on)); } catch (err) { e.classList.add('ws-dot'); } });
   win.querySelectorAll<HTMLElement>('[data-keep]').forEach(e => { e.scrollTop = keep[e.dataset.keep!] || 0; });
@@ -301,6 +339,18 @@ const ACT: Record<string, (val: string, el: HTMLElement) => unknown> = {
     if (to === 'alchemy') { st.from = st.tab === 'make'; const at = s.slots.indexOf(st.sel); if (!st.from && at >= 0) st.base = at; }
     st.room = to; again(0.4);
   },
+  'plant-plan'() {
+    const r = plantPlan(); if (!r) return;
+    leavePick(); st.name = ''; st.naming = false; st.tab = 'make'; st.room = 'magic'; st.part = 'cat'; st.catf = 'all'; st.mix = r;
+    st.note = '식물 벽 · 물길을 가로막아 보자'; again(0.25);
+  },
+  'trace-material'() {
+    if (st.where !== 'field') return;
+    const missing = shortage(save(), alch() ? st.cat : mixOf());
+    if (!missing) return;
+    if (Journey.traceMaterial(missing.key, missing.count)) return 'gone';
+    st.note = '지금은 갈 만한 곳이 없다. 사냥감이 돌아오면 다시 찾아보자';
+  },
   tobrew() { // 마법 공방의 '+ 새로 달이기': 고르던 속성과 형태에 얹어 본다
     const c = CR.catOf(mixOf()) as Cat | null; leavePick(); st.room = 'alchemy'; st.atab = 'brew'; st.from = true; st.brewed = null;
     if (c) st.cat = { ...c }; st.seat = st.cat.path && !st.cat.end ? 'end' : 'path'; st.note = '고르던 속성과 형태에 얹어 본다'; again(0.4);
@@ -308,7 +358,8 @@ const ACT: Record<string, (val: string, el: HTMLElement) => unknown> = {
   tomagic() { // 연금술 공방의 '이 촉매로 마법 만들기': 촉매를 끼운 채 마법 공방이 열린다
     const s = save(), c = catNow(); if (!(c.path || c.end) || !inBook(s, c)) return; const base = baseOf(s), m = mixOf();
     if (!st.from) { m.prop = base.prop; m.form = base.form; } m.path = c.path; m.end = c.end; m.forge = null; if (c.heat) m.heat = c.heat; else delete m.heat;
-    leavePick(); st.brewed = null; st.room = 'magic'; st.tab = 'make'; st.part = 'cat'; st.from = false; st.cat = { path: null, end: null, heat: null }; st.seat = 'path'; // 솥은 비운다 st.note = '촉매를 끼웠다. 만들기를 누르면 마법이 된다'; again(0.4);
+    leavePick(); st.brewed = null; st.room = 'magic'; st.tab = 'make'; st.part = 'cat'; st.from = false; st.cat = { path: null, end: null, heat: null }; st.seat = 'path'; // 솥은 비운다
+    st.note = '촉매를 끼웠다. 만들기를 누르면 마법이 된다'; again(0.4);
   },
   cat(val, el) {
     const m = mixOf(), c = val ? CR.catFrom(val) as Cat | null : null; if (val && !CR.catValid(c)) return;

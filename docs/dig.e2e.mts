@@ -124,6 +124,32 @@ test('흙 솟음을 쏘면 구덩이가 평평하게 메워지고, 더 쏘면 1.
   assert.ok(r.wall > 0.3 && r.side[0] > 0.2 && r.side[1] > 0.2 && r.side[2] < 0.1, JSON.stringify(r)); assert.equal(r.kind, 1); assert.equal(r.back, r.flat); assert.deepEqual([r.h, r.any, r.saved], [0, false, false]);
 });
 
+test('가르기 틈에 흙더미 위 뿔멧은 빠지고 구덩이 위 뿔멧은 착지한 뒤에만 빠진다', {}, async (p) => {
+  await enter(p, true); await heaps(p);
+  const r = await p.evaluate(() => {
+    only('horn', 2);
+    const [top, air] = run.foes;
+    heap(8, 200, 6); hit('fire', 20, 200, 9, 8);
+    const high = E.at(8, 200), low = E.at(20, 200);
+    Object.assign(top, { x: 8, z: 200, y: high });
+    Object.assign(air, { x: 20, z: 200, y: 0 });
+    // 이동과 중력은 멈추고 실제 틈의 피해와 갇힘만 전진시킨다.
+    const step = () => {
+      for (let i = 0; i < 16; i++) V.rain.step(1 / 64, player.pos);
+      return [top.hp, top.sunk > 0, air.hp, air.sunk > 0];
+    };
+    const before = [top.hp, air.hp];
+    V.rain.openGap(7, 200, 21, 200);
+    const first = step(); air.y = low;
+    return { high, low, before, first, landed: step(), again: step() };
+  });
+  assert.deepEqual([r.high, r.low], [1.25, -1.25]);
+  assert.deepEqual(r.before, [130, 130]);
+  assert.deepEqual(r.first, [110, true, 130, false]);
+  assert.deepEqual(r.landed, [110, true, 110, true]);
+  assert.deepEqual(r.again, r.landed);
+});
+
 test('발밑에 쌓아도 주인공과 적이 묻히거나 갇히지 않는다: 위로 올라서고, 여덟 방향으로 걸어 내려온다', {}, async (p) => {
   await enter(p, true); await heaps(p);
   const r = await p.evaluate(() => {

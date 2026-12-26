@@ -1,3 +1,4 @@
+import Isle from './bestiary.ts';
 /* 필드 사냥의 풍경: 땅·풀·나무·물·하늘·먼 산, 길잡이, 사냥감과 물건의 모양. 규칙과 자리는 field-rules.ts, 싸움과 소리는 field-view.ts에 있다.
  * 빛은 하나로 정해져 있다: 서쪽 호수 위로 기운 낮은 해. 그림자는 땅 지도 한 장에 미리 그려 두고, 움직이는 것만 발밑에 길게 눕힌다 (그림자맵을 쓰지 않는다).
  * 많은 것은 묶어 그린다: 나무·덤불·바위·풀은 인스턴싱, 부서지는 물건과 사냥감은 BatchedMesh. 가까운 나무만 자세한 모양을 쓴다.
@@ -451,6 +452,90 @@ const FieldLand = (() => {
     part('bloom', (g) => { for (let i = 0; i < 5; i++) { const a = i * 1.2566, b = a + 0.5, c = a - 0.5, n = [0, 1, 0], o = { leaf: 0.3 }, col = [0.98, 0.5, 0.68], t = [Math.sin(a) * 0.17, 0.1, Math.cos(a) * 0.17], u = [Math.sin(b) * 0.11, 0.075, Math.cos(b) * 0.11], w = [Math.sin(c) * 0.11, 0.075, Math.cos(c) * 0.11], z = [0, 0.05, 0]; g.tri(z, w, t, col, o, n, n, n).tri(z, t, u, col, o, n, n, n).tri(z, t, w, col, o, n, n, n).tri(z, u, t, col, o, n, n, n); } g.blob(0, 0.09, 0, 0.045, 0.04, 0.045, [1, 0.78, 0.2], { sub: 0, glow: 0.25 }); g.box(0, -0.06, 0, 0.014, 0.14, 0.014, C.moss); });
     /* 거인의 몸에 앉은 새. 나는 새는 bird */
     part('perch', (g) => { const dark = [0.13, 0.14, 0.2], pale = [0.86, 0.78, 0.62]; g.blob(0, 0.17, 0, 0.12, 0.13, 0.19, dark, { sub: 1, rx: -0.45 }); g.blob(0, 0.15, 0.07, 0.09, 0.1, 0.13, pale, { sub: 1, rx: -0.45 }); g.blob(0, 0.34, 0.1, 0.085, 0.08, 0.09, dark, { sub: 1 }); g.box(0, 0.33, 0.2, 0.02, 0.018, 0.05, [0.95, 0.6, 0.15]); g.box(0, 0.12, -0.24, 0.045, 0.015, 0.13, dark, { rx: 0.35 }); });
+    // 실루엣 시험용 부품. 본체·머리·좌우 부위 네 축만 써서 기존 묶음 그리기에 싣는다.
+    for (const b of Isle.list) {
+      const { rig, skill, key } = b;
+      const tint = (hex: string) => [1,3,5].map(i => Math.pow(parseInt(hex.slice(i,i+2),16)/255,2.2));
+      const c = tint(b.coat), t = tint(b.trim), h = b.height, w = b.radius;
+      const wings = ['bee','bat','moth','pecker'].includes(rig), legs = ['stag','goat','squirrel','newt'].includes(rig);
+      const y = Isle.center(b), deep = legs || rig === 'seal' ? w*1.32 : w*.78;
+      part(key, g => {
+        g.blob(0,0,0,w*.82,h*.24,deep,c,{rough:.07});
+        g.blob(0,-h*.09,deep*.33,w*.61,h*.135,deep*.69,t,{rough:.04});
+        if (rig === 'shell' || rig === 'toad') {
+          for (let i=0;i<3;i++) {
+            const q = 1-i*.15;
+            g.box(0,h*(.12+.105*i),-w*.2,w*q,h*.058,w*.72*q,c,{ry:i*.18,top:.92});
+            g.box(0,h*(.16+.105*i),-w*.2,w*q,h*.012,w*.74*q,i===2?C.moss:t,{ry:i*.18});
+          }
+        } else if (rig === 'snail') {
+          g.blob(0,h*.2,-.12,w*.88,h*.36,w*.8,c,{});
+          for (const s of [-1,1]) for (let j=0;j<12;j++) {
+            const r = w*j*.046;
+            g.box(s*w*(.9-j*.013),h*.2+r*Math.sin(j*.62),-.12+r*Math.cos(j*.62),.045,.055,.055,t);
+          }
+        } else if (rig === 'bell' || rig === 'reed') {
+          if (rig === 'bell') g.blob(0,.16,0,w*1.19,.38,w*1.19,t,{rough:.04});
+          for (let j=0;j<9;j++) {
+            const a=j*.7;
+            g.tube(w*.48*Math.sin(a),-.82,w*.48*Math.cos(a),.02,.08,rig==='reed'?1.4+j%3*.16:.9,4,j%2?c:t,{rz:.18*Math.sin(a),bend:.09});
+          }
+        } else if (rig === 'siphon') {
+          for(const s of [-1,0,1]) {
+            g.tube(s*.48,-y,0,.29,.22,1.3,7,c,{cap:true});
+            g.tube(s*.48,1.25-y,0,.29,.28,.14,8,t,{cap:true,capCol:soot});
+          }
+        } else if (rig === 'halo') {
+          for(let j=0;j<12;j++) g.box(Math.sin(j*.524)*.77,Math.cos(j*.524)*.77,0,.16,.1,.1,t,{rz:-j*.524,glow:.5});
+        } else if (rig === 'squirrel') {
+          for(let j=0;j<5;j++) g.blob(0,.1*j,-.53-j*.065,.24,.24,.22,j%2?c:t,{sub:0});
+        } else if (rig === 'newt' || rig === 'goby' || rig === 'seal') {
+          g.blob(0,0,-deep,w*.38,h*.23,w*.85,t,{sub:0});
+          if(rig==='newt') g.box(0,.16,-deep,.035,.18,w*.72,c,{rx:.18});
+        } else if (rig === 'shrimp') {
+          for(let j=0;j<4;j++) g.box(0,.18,-.16*j,w*.77,.11,.12,j%2?c:C.moss,{rx:.32});
+        } else if (rig === 'wader') g.tube(0,0,.19,.12,.085,.83,6,c,{rx:.21});
+        if (legs) for(const s of [-1,1]) g.box(s*w*.52,-y*.6,-deep*.51,w*.15,y*.53,w*.15,c);
+        if (rig === 'bee') for(const j of [-1,1]) g.box(0,j*.13,0,w*.84,.05,.32,soot);
+      });
+      part(key+'Head',g=>{
+        const size = w*(rig==='toad'?.64:rig==='wader'?.43:.53);
+        g.blob(0,0,0,size,size*.88,size,c,{rough:.055});
+        for(const s of [-1,1]) {
+          g.blob(s*size*.49,size*.12,size*.77,size*.24,size*.31,size*.18,soot,{sub:0});
+          g.box(s*size*.49,size*.18,size*.92,size*.094,size*.14,.025,eye,glow);
+          if (rig==='goat'||rig==='stag') {
+            g.tube(s*.19,.15,0,.12,.03,.77,6,t,{rz:-s*.42,rx:-.3});
+            if (rig==='stag') for(const j of [1,2]) g.tube(s*(.18+.1*j),.19*j,-.08*j,.06,.015,.35,5,t,{rz:s*.28});
+          }
+          if (rig==='snail'||rig==='shrimp'||rig==='moth') g.tube(s*.13,0,.1,.04,.025,.41,4,t,{rz:-s*.39,rx:.4});
+          if (rig==='bat'||rig==='squirrel') g.tube(s*.16,.14,0,.14,.016,.34,5,t,{rz:-s*.25});
+        }
+        if (rig==='wader'||rig==='pecker') {
+          g.tube(0,0,.12,.11,.014,rig==='wader'?.84:skill==='fall'?.48:.33,5,t,{rx:1.57});
+          g.box(0,size,-.06,.06,.18,.09,t,{rx:-.45});
+        }
+      });
+      for (const s of [-1,1]) part(key+s,g=>{
+        if (wings) {
+          const bat=rig==='bat', fold=skill==='mirror';
+          for(let j=0;j<3;j++) {
+            const q=bat?1-j*.18:1-j*.1;
+            g.blob(s*w*q*(bat?1.04:.73),.34-j*.29,-j*.1,w*q*(bat?1.17:.94),.33,.09,j===1?c:t,{sub:fold?0:1,rz:s*(.45-.42*j)});
+          }
+          g.box(s*w*.91,.22,.085,.105,.11,.025,c,{rz:.75});
+          if(rig==='bee') g.blob(s*.22,-.29,0,.17,.19,.17,t,{sub:0});
+        } else if (rig==='mantis'||rig==='shrimp') {
+          g.box(s*.17,-.03,.22,.12,.13,.38,c,{ry:s*.45});
+          g.box(s*.31,.19,.59,.09,.42,.14,t,{rx:skill==='parry'?-.4:.42,top:.16});
+        } else if(legs||rig==='wader') {
+          g.box(0,-y*.52,0,w*.16,y*.5,w*.14,rig==='wader'?t:c);
+          g.box(0,-y+.06,.05,w*.19,.08,w*.23,soot);
+        } else if(rig==='toad'||rig==='shell') {
+          for (const j of [-1,0,1]) g.box(s*w*.29,-.18,j*w*.43,w*.26,.16,.13,c,{rz:-s*.6});
+        } else g.blob(s*.12,-.05,0,w*.45,.12,.26,t,{sub:0,rz:-s*.4});
+      });
+    }
     return P;
   };
   // 마을 조각: 본체가 만든 모양을 그대로 가져와 이 풍경의 빛을 받게 한다

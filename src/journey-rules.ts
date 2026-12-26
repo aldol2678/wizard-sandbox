@@ -1,21 +1,21 @@
 /* 의뢰와 첫 안내의 진행, 적 도감의 기록: 받기, 세기, 보상, 저장, 내보내기 코드에 담기. 화면은 모른다 (시험은 docs/journey.test.mts)
    무엇을 하는 의뢰인지는 quests.json, 안내의 차례는 guide.json, 보이는 글은 story.json에 있다. id는 저장에 남으니 한 번 붙이면 바꾸지 않고, 없앤 id를 다시 쓰지 않는다 */
 export type Mats = Record<string, number>;
-export type Goal = { type: string; of?: string; n: number };
+export type Goal = { type: string; or?: string; of?: string; n: number };
 export type Quest = { id: string; goals: Goal[]; reward: Mats };
 export type Step = { id: string; type: string; n: number; at?: string };
 export type Data = { quests: Quest[]; steps: Step[] };
 // got: 목표마다 센 수, made: 받은 뒤에 만든 마법의 id ("새 마법으로 맞히기"가 쓴다)
 export type Taken = { state: 'on' | 'done'; got: number[]; made: number[] };
 export type Guide = { state: 'new' | 'on' | 'done' | 'skip'; step: string; got: number };
-// foes: 만난 적의 종류마다 쓰러뜨린 수, 우두머리는 이긴 수 (만나기만 했으면 0)
-export type Save = { v: 1; quests: Record<string, Taken>; track: string; guide: Guide; foes: Record<string, number> };
+// foes: 만난 적의 종류마다 쓰러뜨린 수 (만나기만 했으면 0)
+export type Save = { v: 1; quests: Record<string, Taken>; track: string; guide: Guide; foes: Record<string, number>; research?: Record<string, true>; findings?: Record<string, number> };
 export type Phase = 'open' | 'on' | 'ready' | 'done';
 export type News = { type: 'count' | 'ready' | 'step' | 'end'; id: string };
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
 const JourneyRules = (() => {
-  const KEY = 'wizard-sandbox:journey:v1', MOST = 64, KIND = /^[a-z][a-z0-9-]{0,23}$/, ID = /^[a-z]+(\.[a-z0-9-]+)+$/;
+  const KEY = 'wizard-sandbox:journey:v1', MOST = 64, MAX_FOES = 256, KIND = /^[a-z][a-z0-9-]{0,23}$/, ID = /^[a-z]+(\.[a-z0-9-]+)+$/;
   const isObj = (d: unknown): d is Record<string, unknown> => !!d && typeof d === 'object' && !Array.isArray(d);
   const whole = (n: unknown, most: number) => typeof n === 'number' && Number.isInteger(n) && n > 0 ? Math.min(n, most) : 0;
 
@@ -31,7 +31,15 @@ const JourneyRules = (() => {
     }
     if (typeof d.track === 'string' && s.quests[d.track]?.state === 'on') s.track = d.track;
     const g = d.guide; if (g.state === 'on' || g.state === 'done' || g.state === 'skip') s.guide = { state: g.state, step: typeof g.step === 'string' && ID.test(g.step) ? g.step : '', got: whole(g.got, 9999) };
-    if (isObj(d.foes)) for (const k of Object.keys(d.foes).slice(0, MOST)) if (KIND.test(k)) s.foes[k] = whole(d.foes[k], 99999); // 도감이 생기기 전의 저장에는 없다
+    if (isObj(d.foes)) for (const k of Object.keys(d.foes).filter(k => KIND.test(k)).slice(0, MAX_FOES)) s.foes[k] = whole(d.foes[k], 99999); // 도감이 생기기 전의 저장에는 없다
+    if (isObj(d.research)) for (const k of Object.keys(s.foes)) {
+      if (d.research[k] === true && /^isle-[0-9]{3}$/.test(k)) (s.research ||= {})[k] = true;
+    }
+    if (isObj(d.findings)) for (const k of Object.keys(s.foes)) {
+      const bits = d.findings[k];
+      if (/^isle-[0-9]{3}$/.test(k) && typeof bits === 'number' &&
+          Number.isInteger(bits) && bits > 0 && bits <= 3) (s.findings ||= {})[k] = bits;
+    }
     return s;
   }
   const parse = (text: string): Save | null => { try { return clean(JSON.parse(text)); } catch (e) { return null; } };
@@ -69,13 +77,14 @@ const JourneyRules = (() => {
   function follow(s: Save, id: string) { if (s.quests[id]?.state !== 'on') return false; s.track = id; return true; }
 
   /* ---------------- 일어난 일을 알린다 ----------------
-     type: kill(of 사냥감) · take(of 재료) · fell(기둥 하나) · make(of 마법 id) · hit(of 마법 id) · move(n 미터) · cast · dodge · break */
+     or가 있으면 같은 대상에 두 방법 중 하나로 진행한다.
+     type: kill(of 사냥감) · root(식물로 묶은 사냥감) · take(of 재료) · fell(기둥 하나) · make(of 마법 id) · hit(of 마법 id) · move(n 미터) · cast · dodge · break */
   function tell(s: Save, data: Data, type: string, of?: string | number, n = 1): News[] {
     const news: News[] = []; if (type === 'kill' && typeof of === 'string' && KIND.test(of)) s.foes[of] = whole((s.foes[of] || 0) + n, 99999);
     for (const q of data.quests) {
       const t = s.quests[q.id]; if (!t || phase(s, q) !== 'on') continue; let moved = false;
       if (type === 'make' && typeof of === 'number' && q.goals.some(g => g.of === 'made') && !t.made.includes(of)) t.made = [...t.made, of].slice(-12);
-      q.goals.forEach((g, i) => { const had = t.got[i] || 0; if (g.type !== type || had >= g.n || g.of !== undefined && (g.of === 'made' ? typeof of !== 'number' || !t.made.includes(of) : g.of !== of)) return; t.got[i] = Math.min(g.n, had + n); moved = true; });
+      q.goals.forEach((g, i) => { const had = t.got[i] || 0; if ((g.type !== type && g.or !== type) || had >= g.n || g.of !== undefined && (g.of === 'made' ? typeof of !== 'number' || !t.made.includes(of) : g.of !== of)) return; t.got[i] = Math.min(g.n, had + n); moved = true; });
       if (moved) news.push({ type: phase(s, q) === 'ready' ? 'ready' : 'count', id: q.id });
     }
     const step = stepOf(s, data); if (step && step.type === type) {
@@ -101,7 +110,7 @@ const JourneyRules = (() => {
     if (!Array.isArray(d) || d[0] !== 1 || !Array.isArray(d[1]) || !Array.isArray(d[3])) return null; const quests: Record<string, unknown> = {};
     for (const q of d[1]) if (Array.isArray(q) && typeof q[0] === 'string' && ID.test(q[0])) quests[q[0]] = { state: q[1] ? 'done' : 'on', got: q[2] || [], made: Array.isArray(q[3]) ? q[3].map((i: unknown) => typeof i === 'number' ? ids[i] : 0) : [] };
     const foes: Record<string, unknown> = {}; if (Array.isArray(d[4])) for (const f of d[4]) if (Array.isArray(f) && typeof f[0] === 'string') foes[f[0]] = f[1];
-    return clean({ v: 1, quests, track: d[2], guide: { state: d[3][0], step: d[3][1], got: d[3][2] }, foes });
+    return clean({ v: 1, quests, track: d[2], guide: { state: d[3][0], step: d[3][1], got: d[3][2] }, foes, research: d[6], findings: d[7] });
   }
 
   // 진행이 담기지 않은 옛 코드로 공방만 바꾸면 마법의 id가 달라진다. 엉뚱한 마법을 새 마법으로 치지 않게 표시만 지운다
