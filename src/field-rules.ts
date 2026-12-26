@@ -623,7 +623,7 @@ const FieldRules = (() => {
     // 이겼다: 재료를 흘리고 마력을 돌려준다. 거인은 죽지 않는다. 그 자리에 앉아 쉬다가, 전과 같은 때(마을에 있고 25초 뒤)에 자기 자리에서 다시 웅크린다
     function killed(f, cause) {
       const bag = field.io.drop ? field.io.drop(f.kind, cause) : { tooth: 1 }; spill(f.x, f.z, bag);
-      if (f.kind === 'giant') { field.stats.boss++; field.shots.length = 0; if (f.hx !== undefined) { field.rested = f; Object.assign(f, { vx: 0, vz: 0, flash: 0, burn: 0, wet: 0, chill: 0, frozen: 0, daze: 0, blind: 0, sunk: 0 }); } say('victory', { foe: f }); if (field.io.bow && f.hx !== undefined && field.phase === 'play' && toMe(f) < LOSE) { field.dash = field.slow = 0; field.scene = G.scene('bow', !!field.io.bow(f), f, me); } }
+      if (f.kind === 'giant') { field.stats.boss++; field.shots.length = 0; if (f.hx !== undefined) { field.rested = f; Object.assign(f, { act: 'rest', t: 0 /* 하던 준비나 돌진도 끝난다. 남겨 두면 앉아서도 붉게 달아오른다 */, vx: 0, vz: 0, flash: 0, burn: 0, wet: 0, chill: 0, frozen: 0, daze: 0, blind: 0, sunk: 0 }); } say('victory', { foe: f }); if (field.io.bow && f.hx !== undefined && field.phase === 'play' && toMe(f) < LOSE) { field.dash = field.slow = 0; field.scene = G.scene('bow', !!field.io.bow(f), f, me); } }
       return MANA.kill;
     }
     function hurt(damage, who, from?) {

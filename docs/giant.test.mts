@@ -74,6 +74,12 @@ test('승리: 끝까지 본 것, 건너뛴 것, 장면이 없는 것의 기록�
   const ends = [['full', { bow: true }, 9], ['skip', { bow: true }, 0], ['short', { bow: false }, 5], ['none', {}, 0]].map(([name, o, sec]: any) => { const g = stage(o); Math.random = F.rng(3); g.win(); if (name === 'none') assert.equal(g.field.scene, null); else assert.equal(g.field.scene.kind, 'bow'); if (sec) { const t = g.go(12, () => !!g.field.scene); assert.ok(Math.abs(t - G.bowOf(o.bow).end) < 0.1, t + '초'); } else { g.go(0.5); g.field.skip(); } assert.equal(g.field.scene, null); assert.equal(g.seen('victory'), 1); assert.equal(g.field.hp, 100); return { ...look(g), foe: pick(g.f, ['x', 'z', 'dead', 'flash', 'burn', 'wet', 'frozen']) }; });
   for (const e of ends) { assert.deepEqual({ ...e, field: { ...e.field, mana: 0 } }, { ...ends[0], field: { ...ends[0].field, mana: 0 } }); assert.equal(e.field.boss, 1); assert.equal(e.field.rested, true); assert.equal(e.foes, 0); assert.deepEqual([...new Set(e.drops.split(','))], ['moss', 'stone', 'tile', 'tooth', 'wood']); }
 });
+test('무엇을 하던 중에 이겨도 하던 공격은 그 자리에서 끝난다: 준비·돌진·비틀거림이 앉은 뒤까지 남지 않는다', () => {
+  for (const o of [{ bow: true }, { bow: false }, {}]) for (const [act, move] of [['windup', 'slam'], ['windup', 'throw'], ['windup', 'charge'], ['dash', 'charge'], ['stun', 'charge'], ['chase', 'slam']]) {
+    const g = stage(o), f = g.f; g.fight(); Object.assign(f, { act, move, t: 0.5, hold: false, hp: 1 }); g.run.wound(f, 9, 'spell', 0, 0, 0); g.go(DT * 2); assert.equal(g.seen('victory'), 1, act + ' ' + move);
+    assert.equal(f.act, 'rest', act + ' ' + move); assert.deepEqual(G.zones(f), []); g.go(12); assert.equal(f.act, 'rest'); assert.equal(g.field.rested, f); assert.equal(g.field.hp, 100);
+  }
+});
 test('쉬는 거인: 때릴 수도 부딪힐 수도 없다. 몸 안으로는 들어가지 못하고 밖에서는 막지 않는다', () => { const g = stage({}); g.win(); const f = g.f; g.run.wound(f, 50, 'spell', 0, 0, 0); assert.equal(g.seen('victory'), 1); const a = g.field.aside(f.x + 0.5, f.z); assert.ok(Math.hypot(a.x - f.x, a.z - f.z) >= F.KINDS.giant.radius + F.BODY.r); assert.equal(g.field.aside(f.x + 4, f.z), null); });
 test('다시 싸우는 규칙은 전과 같다: 마을에 있고 25초가 지나야 새로 웅크리고, 그때 쉬던 거인은 사라진다', () => {
   const g = stage({ bow: false }); g.win(); g.go(5); g.go(40); assert.equal(g.run.foes.filter((f: any) => f.kind === 'giant').length, 0, '들판에 있는 동안은 돌아오지 않는다'); assert.ok(g.field.rested);
