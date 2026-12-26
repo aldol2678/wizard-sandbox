@@ -1,9 +1,9 @@
 //! 파이는 땅: 0.25 m마다 한 점씩 놓은 높이 지도.
 //!
-//! 땅은 본디 y = 0인 평면이고, 여기에는 **건드린 곳만** 8 m 묶음(32×32점)으로 적는다. 그래서 구역이 얼마나 넓든 비용은
-//! 판 만큼만 든다. 아무것도 파지 않았으면 물리(physics.rs, body.rs, walls.rs)는 예전과 비트까지 같다.
+//! 본디 지면은 2 m 격자에서 0보다 높은 점만 적고, 파임은 **건드린 곳만** 8 m 묶음(32×32점)으로 적는다.
+//! 본디 지면과 파임이 모두 비면 물리(physics.rs, body.rs, walls.rs)는 예전과 비트까지 같다.
 //!
-//! 높이는 1/64 m를 하나로 세는 **정수**다. 들어온 자리와 크기도 먼저 1/256 m 정수로 바꾸고 정수로만 셈하므로,
+//! 파임의 높이는 1/64 m를 하나로 세는 **정수**다. 들어온 자리와 크기도 먼저 1/256 m 정수로 바꾸고 정수로만 셈하므로,
 //! 같은 순서로 파면 어느 기계에서나 같은 땅이 된다(`hash`).
 //!
 //!   1) 파기       — 그릇 모양으로 낮추고(선분을 주면 홈), 파낸 흙의 일부를 가장자리에 쌓는다. 깊이가 음수면 그만큼 쌓인다(`most`까지. 0이면 구덩이만 메운다)
@@ -77,6 +77,9 @@ pub type Keep = [f64; 3];
 
 #[derive(Clone, Default, Debug)]
 pub struct Land {
+    /// 걷는 지면의 2 m 꼭짓점. 파임과 달리 저장하거나 되메우지 않는다.
+    base: BTreeMap<Key, f64>,
+    peak: f64,
     chunks: BTreeMap<Key, Box<[Dot; N]>>,
     /// 다시 그려야 하는 묶음
     dirty: BTreeSet<Key>,
@@ -246,7 +249,21 @@ impl Patch {
 
 impl Land {
     pub fn is_empty(&self) -> bool {
-        self.chunks.is_empty()
+        self.base.is_empty() && self.chunks.is_empty()
+    }
+    pub fn set_base(&mut self, nodes: &[f64]) {
+        self.base.clear();
+        self.peak = 0.0;
+        for p in nodes.chunks_exact(3) {
+            let (x, z, y) = (p[0], p[1], p[2]);
+            if x.abs() < 1e6 && z.abs() < 1e6 && y > 0.0 && y.is_finite() {
+                self.base.insert(((x * 0.5) as i32, (z * 0.5) as i32), y);
+                self.peak = self.peak.max(y);
+            }
+        }
+    }
+    pub fn peak(&self) -> f64 {
+        self.peak
     }
     /// 판 묶음의 수
     pub fn len(&self) -> usize {
@@ -257,24 +274,33 @@ impl Land {
         self.chunks.get(&c).map_or(Dot::default(), |c| c[k])
     }
 
-    /// 발밑의 높이(m). 그리는 삼각형과 같은 면이다. 판 적이 없으면 언제나 0.0
+    /// 두 격자 모두 같은 대각선으로 나뉜다. 음수 좌표도 아래쪽 꼭짓점부터 잰다.
+    fn sample(x: f64, z: f64, cell: f64, read: impl Fn(i32, i32) -> f64) -> f64 {
+        let (u, v) = (x / cell, z / cell);
+        let (i, j) = (u.floor(), v.floor());
+        let (fx, fz, i, j) = (u - i, v - j, i as i32, j as i32);
+        let (p, q) = (read(i + 1, j), read(i, j + 1));
+        if fx + fz < 1.0 {
+            let o = read(i, j);
+            o + (p - o) * fx + (q - o) * fz
+        } else {
+            let o = read(i + 1, j + 1);
+            o + (q - o) * (1.0 - fx) + (p - o) * (1.0 - fz)
+        }
+    }
+    /// 발밑의 높이(m)는 본디 지면과 파임·쌓임의 합이다.
     pub fn height(&self, x: f64, z: f64) -> f64 {
+        let d = self.delta(x, z);
+        if self.base.is_empty() || !(x.abs() < 1e6 && z.abs() < 1e6) {
+            return d;
+        }
+        Self::sample(x, z, 2.0, |i, j| self.base.get(&(i, j)).copied().unwrap_or(0.0)) + d
+    }
+    pub fn delta(&self, x: f64, z: f64) -> f64 {
         if self.chunks.is_empty() || !(x.abs() < 1e6 && z.abs() < 1e6) {
             return 0.0;
         }
-        let (u, v) = (x / CELL, z / CELL);
-        let (i, j) = (u.floor(), v.floor());
-        let (fx, fz, i, j) = (u - i, v - j, i as i32, j as i32);
-        let h = |a: i32, b: i32| self.dot(i + a, j + b).h as f64;
-        let (p, q) = (h(1, 0), h(0, 1));
-        let y = if fx + fz < 1.0 {
-            let o = h(0, 0);
-            o + (p - o) * fx + (q - o) * fz
-        } else {
-            let o = h(1, 1);
-            o + (q - o) * (1.0 - fx) + (p - o) * (1.0 - fz)
-        };
-        y / UNIT as f64
+        Self::sample(x, z, CELL, |i, j| self.dot(i, j).h as f64) / UNIT as f64
     }
     /// 가장 가까운 점의 겉면
     pub fn look(&self, x: f64, z: f64) -> Dot {
@@ -479,6 +505,28 @@ mod tests {
             let d = Dig { a: [x, z], b: [x + lx * line, z + lz * line], r, deep, most: 1.25, rim: g.next(), kind, soot: g.next(), soot_r: r * 1.4, worn: g.next(), worn_r: r * 1.6 };
             land.dig(&d, keep);
         }
+    }
+
+    #[test]
+    fn a_sparse_slope_survives_digging_and_clearing() {
+        let mut l = Land::default();
+        l.set_base(&[-2., -2., 30., 0., -2., 34., -2., 0., 32., 0., 0., 35.]);
+        assert!(!l.is_empty());
+        assert_eq!(l.peak(), 35.);
+        assert_eq!(l.height(-1.5, -1.5), 31.5);
+        assert_eq!(l.height(-0.5, -0.5), 34.);
+        assert_eq!(l.height(-1., -1.), 33.);
+        assert_eq!(l.delta(0., 0.), 0.);
+        assert_eq!(l.hash(), Land::default().hash());
+        l.dig(&hit(2.5, 1.), &[]);
+        assert!(l.delta(0., 0.) < -0.85);
+        assert_eq!(l.height(0., 0.), 35. + l.delta(0., 0.));
+        l.clear();
+        assert_eq!(l.height(0., 0.), 35.);
+        assert_eq!(l.len(), 0);
+        l.set_base(&[]);
+        assert!(l.is_empty());
+        assert_eq!(l.height(0., 0.), 0.);
     }
 
     #[test]

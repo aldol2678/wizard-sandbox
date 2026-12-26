@@ -57,12 +57,12 @@ const DigRules = (() => {
 
   const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
   /** 터진 순간 하나가 땅에 남기는 것. r: 맞은 반지름, size: 1이 본 타격이고 작은 조각은 그보다 작다, ground: 그 자리의 땅 높이 */
-  function scars(cast: Cast, at: { x: number; y: number; z: number }, r: number, size: number, dir: XZ | null | undefined, ground = 0): Dig[] {
+  function scars(cast: Cast, at: { x: number; y: number; z: number }, r: number, size: number, dir: XZ | null | undefined, ground = 0, delta = ground): Dig[] {
     const w = wayOf(cast.plan), form = cast.plan.form, R = clamp(r * w.r, 0.4, 5), spread = clamp(r * w.r * w.wide, 0.5, 7), low = form === 'erupt' || form === 'whirl' || form === 'wall';
     const near = low ? 1 : clamp(1 - Math.max(0, at.y - ground - 0.7) / (r * 0.7 + 0.2), 0, 1); // 적의 몸이나 벽 위쪽에 맞으면 땅에는 덜 남는다
     if (near < 0.05 || !(r > 0) || size <= 0) return [];
     const up = heapOf(cast.plan); if (up) {
-      const s = SHAPE[form], q = Math.min(1, 0.5 + 0.5 * size), wall = form === 'wall', l = dir ? Math.hypot(dir.x, dir.z) : 0, half = wall && dir && l > 0.01 ? r : 0, nx = half ? dir!.z / l * half : 0, nz = half ? -dir!.x / l * half : 0, pit = ground < -T.heap.pit; // 벽은 나아가는 쪽과 직각으로 길게 쌓인다
+      const s = SHAPE[form], q = Math.min(1, 0.5 + 0.5 * size), wall = form === 'wall', l = dir ? Math.hypot(dir.x, dir.z) : 0, half = wall && dir && l > 0.01 ? r : 0, nx = half ? dir!.z / l * half : 0, nz = half ? -dir!.x / l * half : 0, pit = delta < -T.heap.pit; // 벽은 나아가는 쪽과 직각으로 길게 쌓인다
       const R = clamp(wall ? s.r : r * s.r, 0.8, 4) * (pit ? 1.8 : 1); return [{ ax: at.x - nx, az: at.z - nz, bx: at.x + nx, bz: at.z + nz, r: R, deep: pit ? -T.heap.fill * q : -T.heap.rise * up * q, most: pit ? 0 : T.heap.high, rim: 0, kind: KIND.dirt, soot: 0, sootR: 0, worn: 0, wornR: 0 }];
     }
     const k = near * Math.min(1, 0.5 + 0.5 * size), one: Dig = { ax: at.x, az: at.z, bx: at.x, bz: at.z, r: R, deep: 0, most: w.deep < 0 ? T.heap.high : T.deep, rim: w.rim, kind: w.kind, soot: w.soot * k, sootR: spread, worn: w.worn * k, wornR: spread };
@@ -97,8 +97,13 @@ const DigRules = (() => {
   }
 
   /** 겨누는 줄이 땅에 처음 닿는 거리(m). 파인 곳이 없으면 y인 평면과 만나는 곳 그대로 */
-  function meet(high: ((x: number, z: number) => number) | null, o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, y: number, far: number): number {
+  function meet(high: ((x: number, z: number) => number) | null, o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, y: number, far: number, relief = false): number {
     const flat = (y - o.y) / d.y; if (!high) return flat;
+    // 입체 지면은 수평이나 위를 향한 광선도 막는다. 높이 0 부근으로만 줄이지 않는다.
+    if (relief) {
+      const t = land(high, o.x, o.y, o.z, o.x + d.x * far, o.y + d.y * far, o.z + d.z * far, y);
+      return t < 0 ? far : t * far;
+    }
     let was = Math.max(0, (y + T.heap.high + 0.05 - o.y) / d.y); const end = Math.min(far, (y - T.deep - 0.1 - o.y) / d.y), over = (t: number) => o.y + d.y * t - y - high(o.x + d.x * t, o.z + d.z * t);
     for (let t = was; t < end + 0.25; t += 0.25) { if (over(t) <= 0) { let a = was, b = t; for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (over(m) <= 0) b = m; else a = m; } return b; } was = t; }
     return Math.min(flat, far);

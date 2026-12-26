@@ -12,8 +12,8 @@ const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const unpack = (f) => zlib.brotliDecompressSync(fs.readFileSync(path.join(LAB, f)));
 const oldBytes = unpack('before.wasm.br'), newBytes = fs.readFileSync(file), trace = JSON.parse(unpack('trace/collapse.json.br')), v = S.village(trace);
 const inside = (bytes) => new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports, core = (bytes) => makeFacade(inside(bytes));
-// 옛 코어에는 나중에 더한 기둥 함수(ABI v6)와 땅 파임 함수(ABI v7)가 없다. 이 비교는 그것을 부르지 않으므로 자리만 채우고, 부르면 바로 멈춘다
-function older(bytes) { const a = inside(bytes), b = inside(newBytes), fill = {}; for (const k in b) if (typeof b[k] === 'function' && !a[k]) { if (!/^tw_(pillar|dig)/.test(k)) fail('옛 코어에 없는 함수: ' + k); fill[k] = () => fail('옛 코어에 없는 함수를 불렀다: ' + k); } return makeFacade({ ...fill, ...a, tw_abi_version: b.tw_abi_version }); }
+// 옛 코어에는 나중에 더한 기둥 함수(ABI v6), 땅 파임 함수(ABI v7), 지면 함수(ABI v8)가 없다. 이 비교는 그것을 부르지 않으므로 자리만 채우고, 부르면 바로 멈춘다
+function older(bytes) { const a = inside(bytes), b = inside(newBytes), fill = {}; for (const k in b) if (typeof b[k] === 'function' && !a[k]) { if (!/^tw_(pillar|dig|ground_(base|height)$)/.test(k)) fail('옛 코어에 없는 함수: ' + k); fill[k] = () => fail('옛 코어에 없는 함수를 불렀다: ' + k); } return makeFacade({ ...fill, ...a, tw_abi_version: b.tw_abi_version }); }
 const fail = (m) => { console.error('FAIL: ' + m); process.exit(1); };
 if (sha(oldBytes) !== '7cc4877659c21632dc878096e4f327b2499bfb99e9f26a958dd791e8172fe0c4') fail('옛 코어가 커밋 2882024의 것이 아님');
 if (oldBytes.equals(newBytes)) fail('시험할 코어가 옛 코어와 같은 파일이라 비교할 것이 없음');

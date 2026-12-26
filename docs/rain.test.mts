@@ -76,6 +76,27 @@ test('등 떠밀기: 선 적은 한 걸음 밀리고, 내달리는 적은 옆으
 test('틈: 땅에 그은 자리에 적이 빠지고, 한 번만 다치고, 틈은 사라진다', () => {
   const w = world([]), was = w.rain.groundHash(); w.foes.push(foe({ x: 0.2 }), foe({ id: 2, x: 5 }), foe({ id: 3, z: 2, y: 2 })); assert.equal(w.rain.openGap(0, 0, 0, 0.5), false); assert.ok(w.rain.openGap(0, -4, 0, 4)); w.go(1); assert.equal(w.traps.length, 1); assert.equal(w.hurts.length, 1); w.foes[2].y = 0; w.go(5); assert.equal(w.traps.length, 2); assert.equal(w.rain.gaps.length, 0); assert.equal(w.rain.groundHash(), was);
 });
+test('틈: 같은 틈에서도 적마다 발밑 흙을 본다. 지면 위 0.4 m까지 맞고, 더 높으면 착지할 때 한 번 맞는다', () => {
+  const w = world([]), x = 2;
+  for (const [z, deep] of [[-3, -1.25], [3, 1.25]]) {
+    for (let i = 0; i < 2; i++) w.core.dig({ ax: x, az: z, bx: x, bz: z, r: 2, deep, most: 1.25, rim: 0, kind: 1, soot: 0, sootR: 0, worn: 0, wornR: 0 }, []);
+  }
+  const ground = (z: number) => w.core.digHeight(x, z);
+  assert.deepEqual([-3, 0, 3].map(ground), [1.25, 0, -1.25]);
+  // 비탈에서 (높이 + 0.4) - 높이가 0.4를 살짝 넘는 자리도 포함한다.
+  const slope = -1.7, air = foe({ id: 4, x, z: 3, y: ground(3) + 0.401 });
+  w.foes.push(foe({ x, z: -3, y: ground(-3) }), foe({ id: 2, x, z: slope, y: ground(slope) + 0.4 }),
+    foe({ id: 3, x, z: 3, y: ground(3) }), air, foe({ id: 5, x, z: slope, y: ground(slope) + 0.400001 }));
+  const check = (ids: number[]) => {
+    assert.deepEqual(w.hurts.map(h => [h.f.id, h.damage]), ids.map(id => [id, 20]));
+    assert.deepEqual(w.traps.map(([f]) => f.id), ids);
+  };
+  assert.ok(w.rain.openGap(x, -4, x, 4));
+  w.go(15 / 64, 1 / 64); check([]);
+  w.go(1 / 64, 1 / 64); check([1, 2, 3]);
+  air.y = ground(3); w.go(1 / 64, 1 / 64); check([1, 2, 3, 4]);
+  w.go(T.gap.last); check([1, 2, 3, 4]);
+});
 test('무리를 재웠다 깨워도 기운 만큼은 그대로다', () => {
   const w = world([[0, 0, 5]]); w.cast('push', 0, 0); w.go(3); const a = w.at(0)!.a; w.rain.forget(); assert.equal(w.rain.pillars.length, 0); // 게임은 여기서 조각을 다시 싣는다
   for (const [k, i] of w.posts[0].parts.entries()) { w.core.setPiece(i, [0, 0.6 + k * 1.2, 0, 0, 0, 0, 1, 0.6, 0.6, 0.6, 1.4, 1, 1, 1, 0, 0.6 + k * 1.2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]); w.core.setTough(i, 60, 1); } w.rain.put(w.posts); w.go(0.1); assert.ok(Math.abs(w.at(0)!.a - a) < 1e-9);

@@ -1,4 +1,4 @@
-/* Hand-made Rust->WebAssembly facade, ABI version 7 (no wasm-bindgen).
+/* Hand-made Rust->WebAssembly facade, ABI version 8 (no wasm-bindgen).
  * Every physics rule runs inside house.wasm; only numbers cross the boundary.
  * One world per wasm instance. Failures carry a `code` so the page can say why the game cannot run.
  */
@@ -8,7 +8,7 @@
   root.HouseWasmCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  const ABI_VERSION = 7;
+  const ABI_VERSION = 8;
   const EXPECTED = ['tw_abi_version', 'tw_init', 'tw_step', 'tw_block_count', 'tw_block_get',
     'tw_impulse', 'tw_reset', 'tw_layout', 'tw_explode', 'tw_knockback', 'tw_erupt', 'tw_set_block',
     'tw_buf', 'tw_pieces_clear', 'tw_piece_set', 'tw_piece_hull', 'tw_piece_scale', 'tw_piece_place', 'tw_piece_disturb', 'tw_supports',
@@ -17,7 +17,7 @@
     'tw_durability', 'tw_piece_tough', 'tw_piece_wear', 'tw_damage_sphere', 'tw_take_crush', 'tw_out',
     'tw_walls', 'tw_walk', 'tw_ray', 'tw_piece_hp',
     'tw_pillar_new', 'tw_pillar_soft', 'tw_pillar_push', 'tw_pillar_fall', 'tw_pillar_slow', 'tw_pillar_meets', 'tw_pillar_split', 'tw_pillar_drop', 'tw_pillar_release', 'tw_pillars_step',
-    'tw_dig', 'tw_dig_height', 'tw_dig_look', 'tw_dig_dirty', 'tw_dig_draw', 'tw_dig_heal', 'tw_dig_clear', 'tw_dig_hash', 'tw_dig_steepest', 'tw_dig_count'];
+    'tw_ground_base', 'tw_ground_height', 'tw_dig', 'tw_dig_height', 'tw_dig_look', 'tw_dig_dirty', 'tw_dig_draw', 'tw_dig_heal', 'tw_dig_clear', 'tw_dig_hash', 'tw_dig_steepest', 'tw_dig_count'];
 
   // code: unsupported (no WebAssembly) | load (could not fetch) | corrupt (not a valid module) | blocked (CSP) | version (wrong ABI)
   const fail = (code, message) => Object.assign(Error(message), { code });
@@ -122,6 +122,8 @@
       // Dug ground: flat until something digs (field). It outlives clearPieces and resetPieces; only clearDig and init forget it
       /** d: { ax, az, bx, bz, r, deep, most, rim, kind, soot, sootR, worn, wornR } in meters. keep: [x, z, radius] circles that stay as they are */
       dig: (d, keep) => { send([d.ax, d.az, d.bx, d.bz, d.r, d.deep, d.most, d.rim, d.kind, d.soot, d.sootR, d.worn, d.wornR].concat(...keep)); wasm.tw_dig(keep.length); },
+      setGround: points => { send(points); wasm.tw_ground_base(); },
+      groundHeight: (x, z) => wasm.tw_ground_height(x, z),
       digHeight: (x, z) => wasm.tw_dig_height(x, z),
       /** kind * 65536 + soot * 256 + worn grass of the nearest point */
       digLook: (x, z) => wasm.tw_dig_look(x, z),

@@ -366,7 +366,7 @@ impl Body {
         let mut low: Vec<V3> = Vec::new();
         for p in &self.verts {
             let y = x[1] + r[3] * p[0] + r[4] * p[1] + r[5] * p[2];
-            let top = if land.is_empty() { 0.02 } else { 0.02 + f64::from(crate::terrain::HIGH) / f64::from(crate::terrain::UNIT) };
+            let top = if land.is_empty() { 0.02 } else { 0.02 + land.peak() + f64::from(crate::terrain::HIGH) / f64::from(crate::terrain::UNIT) };
             if y < top {
                 let q = [x[0] + r[0] * p[0] + r[1] * p[1] + r[2] * p[2], x[2] + r[6] * p[0] + r[7] * p[1] + r[8] * p[2], y];
                 if land.is_empty() || y < 0.02 + land.height(q[0], q[1]) {

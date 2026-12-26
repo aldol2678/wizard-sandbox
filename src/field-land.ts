@@ -248,6 +248,7 @@ const FieldLand = (() => {
     vec3 grassTone(vec2 p) { vec4 a = texture2D(uNoise, p * 0.017), b = texture2D(uNoise, p * 0.071 + 0.3); vec3 c = mix(vec3(0.05, 0.12, 0.028), vec3(0.125, 0.185, 0.032), smoothstep(0.3, 0.7, a.r)); return season(mix(c, vec3(0.30, 0.215, 0.05), smoothstep(0.56, 0.88, a.g * 0.65 + b.r * 0.45) * 0.7), 0.35 + 0.5 * smoothstep(0.35, 0.65, b.g)); }`;
   // 땅: 칸(CELL)마다 메시 하나. 화면 밖의 칸은 그리지 않는다
   function makeGround(group) {
+    const relief: number[] = land.relief = [];
     const mat = new THREE.ShaderMaterial({ uniforms: uni(), vertexShader: `varying vec3 vW, vN; void main() { vW = position; vN = normal; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`, fragmentShader: `
       ${COMMON} ${SPELL} ${GRASS_TONE} ${WET} ${DUG} varying vec3 vW, vN;
       void main() {
@@ -271,7 +272,8 @@ const FieldLand = (() => {
     for (let cz = B.z0; cz < B.z1; cz += F.CELL) for (let cx = B.x0; cx < B.x1; cx += F.CELL) {
       let least = 1e9; for (let a = 0; a <= 4; a++) for (let b = 0; b <= 4; b++) least = Math.min(least, F.edge(cx + a * 10, cz + b * 10)); if (least > 52) continue;
       const pos = new Float32Array((H + 1) * (H + 1) * 3), nor = new Float32Array(pos.length), idx = [];
-      for (let j = 0; j <= H; j++) for (let i = 0; i <= H; i++) { const x = cx + i * Q, z = cz + j * Q, k = (j * (H + 1) + i) * 3, q = point(x, z), y = q[3], n = q.slice(0, 3); pos[k] = x; pos[k + 1] = y; pos[k + 2] = z; nor.set(n, k); if (i < H && j < H) { const a = j * (H + 1) + i; idx.push(a, a + H + 1, a + 1, a + 1, a + H + 1, a + H + 2); } }
+      for (let j = 0; j <= H; j++) for (let i = 0; i <= H; i++) { const x = cx + i * Q, z = cz + j * Q, k = (j * (H + 1) + i) * 3, q = point(x, z), y = q[3], n = q.slice(0, 3); pos[k] = x; pos[k + 1] = y; pos[k + 2] = z; nor.set(n, k); if (F.basePoint(x, z, y)) relief.push(x, z, pos[k + 1]);
+        if (i < H && j < H) { const a = j * (H + 1) + i; idx.push(a, a + H + 1, a + 1, a + 1, a + H + 1, a + H + 2); } }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(idx); tiles.set((cx - B.x0) / F.CELL + ',' + (cz - B.z0) / F.CELL, g.index); const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; m.renderOrder = 0.5; group.add(m); // 풀·나무·주인공 뒤에 그려, 가려질 땅을 칠하지 않는다
     }
   }
@@ -336,9 +338,9 @@ const FieldLand = (() => {
     const list = trees.map((t, i) => ({ x: t.x, y: t.y, z: t.z, s: t.s, c: Math.cos(t.ry), w: Math.sin(t.ry), v: ((i * 37) % 100) / 50 - 1, l: F.edge(t.x, t.z) > 4 ? 0.8 : 1, near: t.kind, far: t.kind + 'Far', lim: 235, r: 5 })).filter(t => !covered(t)); // 마탑이 선 자리의 나무는 그리지 않는다
     rocks.forEach((r, i) => list.push({ x: r.x, y: r.y, z: r.z, s: r.s, c: Math.cos(r.ry), w: Math.sin(r.ry), v: ((i * 53) % 100) / 100 - 0.5, l: 1, near: i % 2 ? 'rock' : 'slabrock', far: i % 2 ? 'rock' : 'slabrock', lim: 150, r: 2 }));
     R = F.rng(808); // 덤불과 고사리: 숲 가장자리와 나무 밑에 모여 난다. 부딪히지 않는다
-    for (let i = 0; i < 5200; i++) { const x = rr(-90, 92), z = rr(24, 304), a = R(), d = F.edge(x, z); if (d > 4 || d > -0.6 && F.lakeAt(x, z) > 0.1 || F.pathD(x, z) < 2.6 || F.streamD(x, z) < 2.8 || F.SPOTS.some(s => Math.hypot(x - s.x, z - s.z) < s.r * 0.9)) continue; const wood = F.noise(x * 0.07 + 3, z * 0.07) > 0.56; if (a > (d > -7 ? 0.42 : wood ? 0.2 : 0.02)) continue; const k = R() < 0.42 ? 'bush' : 'fern', ry = R() * 6; list.push({ x, y: d > 0 ? F.groundY(x, z) - 0.1 : 0, z, s: rr(0.7, 1.45), c: Math.cos(ry), w: Math.sin(ry), v: rr(-1, 1), l: 0.9, near: k, far: null, r: 1.5 }); }
+    for (let i = 0; i < 5200; i++) { const x = rr(-90, 92), z = rr(24, 304), a = R(), d = F.edge(x, z); if (d > 4 || d > -0.6 && F.lakeAt(x, z) > 0.1 || F.pathD(x, z) < 2.6 || F.streamD(x, z) < 2.8 || F.SPOTS.some(s => Math.hypot(x - s.x, z - s.z) < s.r * 0.9)) continue; const wood = F.noise(x * 0.07 + 3, z * 0.07) > 0.56; if (a > (d > -7 ? 0.42 : wood ? 0.2 : 0.02)) continue; const k = R() < 0.42 ? 'bush' : 'fern', ry = R() * 6; list.push({ x, y: d > 0 ? F.groundY(x, z) - 0.1 : F.landBase(x, z), z, s: rr(0.7, 1.45), c: Math.cos(ry), w: Math.sin(ry), v: rr(-1, 1), l: 0.9, near: k, far: null, r: 1.5 }); }
     R = F.rng(909); // 골짜기의 덤불과 고사리. 물가에 고사리가 많다
-    for (let i = 0; i < 4600; i++) { const x = rr(-90, 92), z = rr(304, 600), a = R(), d = F.edge(x, z), wet = F.streamD(x, z); if (d > 4 || d > -0.6 && F.lakeAt(x, z) > 0.1 || F.pathD(x, z) < 2.6 || wet < 2.8 || Math.abs(z - F.PASS.z) < 5 && Math.abs(x - F.PASS.x) < 16) continue; const wood = F.noise(x * 0.07 + 3, z * 0.07) > 0.56; if (a > (d > -7 ? 0.42 : wet < 8 ? 0.3 : wood ? 0.2 : 0.03)) continue; const k = R() < (wet < 8 ? 0.2 : 0.4) ? 'bush' : 'fern', ry = R() * 6; list.push({ x, y: d > 0 ? F.groundY(x, z) - 0.1 : 0, z, s: rr(0.7, 1.45), c: Math.cos(ry), w: Math.sin(ry), v: rr(-1, 1), l: 0.9, near: k, far: null, r: 1.5 }); }
+    for (let i = 0; i < 4600; i++) { const x = rr(-90, 92), z = rr(304, 600), a = R(), d = F.edge(x, z), wet = F.streamD(x, z); if (d > 4 || d > -0.6 && F.lakeAt(x, z) > 0.1 || F.pathD(x, z) < 2.6 || wet < 2.8 || Math.abs(z - F.PASS.z) < 5 && Math.abs(x - F.PASS.x) < 16) continue; const wood = F.noise(x * 0.07 + 3, z * 0.07) > 0.56; if (a > (d > -7 ? 0.42 : wet < 8 ? 0.3 : wood ? 0.2 : 0.03)) continue; const k = R() < (wet < 8 ? 0.2 : 0.4) ? 'bush' : 'fern', ry = R() * 6; list.push({ x, y: d > 0 ? F.groundY(x, z) - 0.1 : F.landBase(x, z), z, s: rr(0.7, 1.45), c: Math.cos(ry), w: Math.sin(ry), v: rr(-1, 1), l: 0.9, near: k, far: null, r: 1.5 }); }
     const NEAR = phone ? 40 : 62, tuft = phone ? 38 : 60, q = phone ? 190 : 235;
     return (eye, fx, fz, tan) => {
       for (const t of list) {

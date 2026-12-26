@@ -50,7 +50,7 @@ function makeView(land: any, zone: Zone, o: { group: any; phone: boolean; core: 
       t.pos[n * 3] = cx * C + i * T.cell; t.pos[n * 3 + 1] = y + h; t.pos[n * 3 + 2] = cz * C + j * T.cell; t.nor[n * 3] = nx / l; t.nor[n * 3 + 1] = 1 / l; t.nor[n * 3 + 2] = nz / l; t.h[n] = h;
       for (let e = 0; e < 4; e++) t.soil[n * 4 + e] = kind === e + 1 ? 255 : 0; t.mark[n * 2] = s >> 8 & 255; t.mark[n * 2 + 1] = s & 255;
     }
-    for (const a of ['position', 'normal', 'aSoil', 'aMark', 'aLow']) t.geo.attributes[a].needsUpdate = true; t.geo.boundingSphere.center.set(cx * C + C / 2, 0, cz * C + C / 2); seen.built++;
+    for (const a of ['position', 'normal', 'aSoil', 'aMark', 'aLow']) t.geo.attributes[a].needsUpdate = true; if (land.relief?.length) t.geo.computeBoundingSphere(); else t.geo.boundingSphere.center.set(cx * C + C / 2, 0, cz * C + C / 2); seen.built++;
   }
   // 코어가 알려 준 묶음을 줄에 세운다
   function gather() { const l = o.core().digDirty(); for (let i = 0; i < l.length; i += 2) { const k = key(l[i], l[i + 1]); touched.add(k); queue.set(k, [l[i], l[i + 1]]); } }

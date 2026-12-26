@@ -7,8 +7,8 @@
 //! what the stored baselines pin down. The piece/chunk functions are what the
 //! game runs on; piece `i` is always block `i`.
 //!
-//! ABI version 7: ground that can be dug (flat, exactly as before, until something digs).
-//! (v6: pillars that lean, topple the way they were told and knock each other over (nothing happens while there are none), v5: fixed walls, walking bodies and segment tests, v4: piece durability and crush damage (off until `tw_durability(1)`), v3: pieces and chunks moved here from index.html, v2: blocks only, v1: the pilot's 12-block tower without rotation.)
+//! ABI version 8: sparse 2 m ground grid, independent of digging.
+//! (v7: digging, v6: pillars that lean, topple the way they were told and knock each other over (nothing happens while there are none), v5: fixed walls, walking bodies and segment tests, v4: piece durability and crush damage (off until `tw_durability(1)`), v3: pieces and chunks moved here from index.html, v2: blocks only, v1: the pilot's 12-block tower without rotation.)
 #[cfg(test)]
 mod all_pairs;
 pub mod body;
@@ -41,7 +41,7 @@ fn world<R>(f: impl FnOnce(&mut World) -> R) -> R {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn tw_abi_version() -> u32 {
-    7
+    8
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn tw_init() {
@@ -489,10 +489,19 @@ pub extern "C" fn tw_dig(keep: u32) {
         g.world.land.dig(&d, &keep);
     });
 }
-/// Ground height at (x, z), 0 where nothing was dug.
+/// Replace the base mesh using [x, z, y] triples. Empty input restores the flat map.
+#[unsafe(no_mangle)]
+pub extern "C" fn tw_ground_base() {
+    with_buf(|g, r| g.world.land.set_base(r.0));
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn tw_ground_height(x: f64, z: f64) -> f64 {
+    world(|w| w.land.height(x, z))
+}
+/// Ground delta at (x, z), 0 where nothing was dug.
 #[unsafe(no_mangle)]
 pub extern "C" fn tw_dig_height(x: f64, z: f64) -> f64 {
-    world(|w| w.land.height(x, z))
+    world(|w| w.land.delta(x, z))
 }
 /// Surface of the nearest point: kind * 65536 + soot * 256 + worn grass.
 #[unsafe(no_mangle)]
